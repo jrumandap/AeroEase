@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "eLxwGLv8EjI=",
+  "dgSpecHash": "LebshfyeCYw=",
   "success": true,
-  "projectFilePath": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\AeroEase\\AeroEase.csproj",
+  "projectFilePath": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\AeroEase.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\JayR\\.nuget\\packages\\bouncycastle.cryptography\\2.6.2\\bouncycastle.cryptography.2.6.2.nupkg.sha512",
     "C:\\Users\\JayR\\.nuget\\packages\\google.protobuf\\3.35.0\\google.protobuf.3.35.0.nupkg.sha512",

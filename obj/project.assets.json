@@ -600,11 +600,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\AeroEase\\AeroEase.csproj",
+      "projectUniqueName": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\AeroEase.csproj",
       "projectName": "AeroEase",
-      "projectPath": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\AeroEase\\AeroEase.csproj",
+      "projectPath": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\AeroEase.csproj",
       "packagesPath": "C:\\Users\\JayR\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\AeroEase\\obj\\",
+      "outputPath": "C:\\Users\\JayR\\Desktop\\New folder\\AeroEase\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "C:\\Users\\JayR\\AppData\\Roaming\\NuGet\\NuGet.Config"
