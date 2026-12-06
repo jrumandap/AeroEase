@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Printing;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace AeroEase
@@ -176,12 +177,6 @@ namespace AeroEase
                 SelectSection(btnNavReserve, "Reserve Flight");
             };
 
-            reserveTab.BrowseFlightsRequested += () =>
-            {
-                searchTab.RunSearch();
-                SelectSection(btnNavSearch, "Search Flights");
-            };
-
             reserveTab.BookingCompleted += booking =>
             {
                 bookingsTab.RefreshList(booking);
@@ -235,6 +230,21 @@ namespace AeroEase
             loginForm.Show();
             this.Hide();
         }
+
+        internal static void OpenPdfFile(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            {
+                MessageBox.Show("PDF file not found.", "File Missing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = filePath,
+                UseShellExecute = true
+            });
+        }
     }
 
     public class AirportInfo
@@ -250,7 +260,7 @@ namespace AeroEase
         public int SeatId { get; set; }
         public string SeatNumber { get; set; }
         public string SeatClass { get; set; }
-        public int Room { get; set; }
+        public decimal ExtraFee { get; set; }
         public int Row { get; set; }
         public int Col { get; set; }
         public string SeatStatus { get; set; }
@@ -262,6 +272,7 @@ namespace AeroEase
     {
         public int FlightId { get; set; }
         public string FlightNumber { get; set; }
+        public string Airline { get; set; }
         public AirportInfo Origin { get; set; }
         public AirportInfo Destination { get; set; }
         public DateTime Departure { get; set; }
@@ -273,9 +284,10 @@ namespace AeroEase
 
         public int AvailableSeats { get { return Seats.Count(s => s.SeatStatus == "Available"); } }
         public string Route { get { return Origin.Code + " → " + Destination.Code; } }
+        public TimeSpan Duration { get { return Arrival - Departure; } }
         public override string ToString()
         {
-            return FlightNumber + "  |  " + Origin.City + " → " + Destination.City +
+            return FlightNumber + " (" + Airline + ")  |  " + Origin.City + " → " + Destination.City +
                    "  (" + Departure.ToString("MMM d, h:mm tt") + ")  -  " + PassengerStore.Money(BaseFare);
         }
     }
@@ -284,23 +296,43 @@ namespace AeroEase
     {
         public string PassengerType { get; set; }
         public string FirstName { get; set; }
+        public string MiddleName { get; set; }
         public string LastName { get; set; }
         public DateTime DateOfBirth { get; set; }
+        public string Gender { get; set; }
         public string Nationality { get; set; }
         public string DocumentType { get; set; }
         public string DocumentNumber { get; set; }
+        public bool IsSeniorCitizen { get; set; }
+        public string SeniorIdNumber { get; set; }
+        public bool IsPwd { get; set; }
+        public string PwdIdNumber { get; set; }
         public SeatInfo AssignedSeat { get; set; }
         public string TicketNumber { get; set; }
-        public string FullName { get { return FirstName + " " + LastName; } }
+        public string TicketPdfPath { get; set; }
+        public decimal AppliedDiscountAmount { get; set; }
+        public string AppliedDiscountLabel { get; set; }
+
+        public string FullName
+        {
+            get
+            {
+                return string.IsNullOrWhiteSpace(MiddleName)
+                    ? FirstName + " " + LastName
+                    : FirstName + " " + MiddleName + " " + LastName;
+            }
+        }
     }
 
     public class UserProfileInfo
     {
         public string Username { get; set; }
         public string FirstName { get; set; }
+        public string MiddleName { get; set; }
         public string LastName { get; set; }
         public string Email { get; set; }
         public string Phone { get; set; }
+        public string Gender { get; set; }
         public string Nationality { get; set; }
         public string DocumentType { get; set; }
         public string DocumentNumber { get; set; }
@@ -310,11 +342,21 @@ namespace AeroEase
     public class FareBreakdown
     {
         public decimal BaseAmount { get; set; }
+        public decimal SeatUpgradeFees { get; set; }
         public decimal ChildDiscount { get; set; }
+        public decimal SeniorDiscount { get; set; }
+        public decimal PwdDiscount { get; set; }
         public decimal Taxes { get; set; }
         public decimal Fees { get; set; }
         public decimal PromoDiscount { get; set; }
-        public decimal Total { get { return Math.Max(0m, BaseAmount - ChildDiscount + Taxes + Fees - PromoDiscount); } }
+        public decimal Total
+        {
+            get
+            {
+                decimal net = BaseAmount + SeatUpgradeFees - ChildDiscount - SeniorDiscount - PwdDiscount + Taxes + Fees - PromoDiscount;
+                return Math.Max(0m, Math.Round(net, 2));
+            }
+        }
     }
 
     public class BookingInfo
@@ -322,45 +364,62 @@ namespace AeroEase
         public int ReservationId { get; set; }
         public string PnrCode { get; set; }
         public DateTime BookingDate { get; set; }
+        public DateTime ReviewDeadline { get; set; }
         public string ReservationStatus { get; set; }
+        public string TicketStatus { get; set; }
+        public string RejectionReason { get; set; }
+        public string ApprovedBy { get; set; }
+        public DateTime? ApprovedAt { get; set; }
         public string Username { get; set; }
         public FlightInfo Flight { get; set; }
-        public bool IsVipRoomBooking { get; set; }
-        public int VipRoomNumber { get; set; }
+        public FlightInfo ReturnFlight { get; set; }
+        public bool IsRoundTrip { get; set; }
         public List<SeatInfo> ReservedSeats { get; set; }
         public List<PassengerInfo> Passengers { get; set; }
         public FareBreakdown Fare { get; set; }
         public string PaymentMethod { get; set; }
         public string PaymentReference { get; set; }
         public string PaymentStatus { get; set; }
+        public string PaymentProofPath { get; set; }
         public string ReceiptNumber { get; set; }
+        public string ReceiptPdfPath { get; set; }
         public DateTime PaidAt { get; set; }
 
         public int AdultCount { get { return Passengers.Count(p => p.PassengerType == "Adult"); } }
-        public int ChildCount { get { return Passengers.Count(p => p.PassengerType == "Child"); } }
+        public int ChildCount { get { return Passengers.Count(p => p.PassengerType != "Adult"); } }
+        public bool IsTicketReleased
+        {
+            get
+            {
+                return string.Equals(ReservationStatus, "Approved", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(ReservationStatus, "Confirmed", StringComparison.OrdinalIgnoreCase);
+            }
+        }
         public string SeatSummary
         {
             get
             {
-                if (IsVipRoomBooking)
-                    return "VIP Room " + VipRoomNumber + " (6 Seats: " + string.Join(", ", ReservedSeats.Select(s => s.SeatNumber).ToArray()) + ")";
-                return string.Join(", ", Passengers.Select(p => p.AssignedSeat.SeatNumber).ToArray());
+                return string.Join(", ", Passengers.Where(p => p.AssignedSeat != null).Select(p => p.AssignedSeat.SeatNumber).ToArray());
             }
         }
     }
 
     public static class PassengerStore
     {
-        public const decimal TaxRate = 0.12m;
-        public const decimal ServiceFeePerPax = 350m;
-        public const decimal VipMultiplier = 2.0m;
-        public const decimal ChildDiscountRate = 0.20m;
-        public const int TotalSeats = 160;
-        public const int VipRooms = 4;
-        public const int VipSeatsPerRoom = 6;
-        public const int EconomyRows = 17;
-        public const int EconomyColumns = 8;
-        public const string PromoCode = "AERO10";
+        public static decimal TaxRate = 0.12m;
+        public static decimal ServiceFeePerPax = 350m;
+        public static decimal ChildDiscountRate = 0.20m;
+        public static decimal SeniorDiscountRate = 0.20m;
+        public static decimal PwdDiscountRate = 0.20m;
+        public static decimal VipSeatFee = 600m;
+        public static decimal PreferredSeatFee = 250m;
+        public static decimal StandardSeatFee = 0m;
+
+        public const int MaxPassengersPerBooking = 15;
+        public const int SeatRows = 20;
+        public const int SeatsPerRow = 6;
+        public const int TotalSeats = SeatRows * SeatsPerRow;
+        public const string PromoCode = "HELLOWORLD";
 
         private static readonly Random rng = new Random();
         private static int nextReservationId = 1;
@@ -370,6 +429,16 @@ namespace AeroEase
         public static List<AirportInfo> Airports { get; private set; }
         public static List<FlightInfo> Flights { get; private set; }
         public static List<BookingInfo> Bookings { get; private set; }
+
+        public static string OutputFolder
+        {
+            get
+            {
+                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "AeroEaseDocuments");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
 
         static PassengerStore()
         {
@@ -411,6 +480,7 @@ namespace AeroEase
                 {
                     FlightId = id,
                     FlightNumber = "AE" + (100 + id * 7),
+                    Airline = "AeroEase Airlines",
                     Origin = Airports.First(a => a.Code == (string)s[0]),
                     Destination = Airports.First(a => a.Code == (string)s[1]),
                     Departure = dep,
@@ -425,6 +495,131 @@ namespace AeroEase
             }
         }
 
+        public static string FormatIdAutoDash(string docType, string rawInput)
+        {
+            string upper = (rawInput ?? "").ToUpperInvariant();
+
+            if (docType == "National ID")
+            {
+                string digits = new string(upper.Where(char.IsDigit).Take(16).ToArray());
+                List<string> parts = new List<string>();
+                for (int i = 0; i < digits.Length; i += 4)
+                    parts.Add(digits.Substring(i, Math.Min(4, digits.Length - i)));
+                return string.Join("-", parts.ToArray());
+            }
+
+            if (docType == "Driver's License")
+            {
+                string clean = new string(upper.Where(char.IsLetterOrDigit).ToArray());
+                string letter = new string(clean.Where(char.IsLetter).Take(1).ToArray());
+                string digits = new string(clean.Where(char.IsDigit).Take(8).ToArray());
+                string combined = letter + digits;
+
+                if (combined.Length <= 3) return combined;
+                if (combined.Length <= 5) return combined.Substring(0, 3) + "-" + combined.Substring(3);
+                return combined.Substring(0, 3) + "-" + combined.Substring(3, 2) + "-" + combined.Substring(5);
+            }
+
+            if (docType == "School ID")
+            {
+                string clean = new string(upper.Where(char.IsLetterOrDigit).Take(13).ToArray());
+                if (clean.Length <= 4) return clean;
+                if (clean.Length <= 9) return clean.Substring(0, 4) + "-" + clean.Substring(4);
+                if (clean.Length <= 11) return clean.Substring(0, 4) + "-" + clean.Substring(4, 5) + "-" + clean.Substring(9);
+                return clean.Substring(0, 4) + "-" + clean.Substring(4, 5) + "-" + clean.Substring(9, 2) + "-" + clean.Substring(11);
+            }
+
+            if (docType == "Birth Cert")
+            {
+                string digits = new string(upper.Where(char.IsDigit).Take(13).ToArray());
+                if (digits.Length <= 4) return digits;
+                if (digits.Length <= 10) return digits.Substring(0, 4) + "-" + digits.Substring(4);
+                return digits.Substring(0, 4) + "-" + digits.Substring(4, 6) + "-" + digits.Substring(10);
+            }
+
+            if (docType == "Passport")
+            {
+                string digits = new string(upper.Where(char.IsDigit).Take(7).ToArray());
+                return digits.Length == 0 ? "" : "P" + digits;
+            }
+
+            if (docType == "Senior Citizen ID")
+            {
+                string digits = new string(upper.Where(char.IsDigit).Take(6).ToArray());
+                return digits.Length == 0 ? "" : "SC-" + digits;
+            }
+
+            if (docType == "PWD ID")
+            {
+                string digits = new string(upper.Where(char.IsDigit).Take(16).ToArray());
+                if (digits.Length <= 2) return digits;
+                if (digits.Length <= 6) return digits.Substring(0, 2) + "-" + digits.Substring(2);
+                if (digits.Length <= 9) return digits.Substring(0, 2) + "-" + digits.Substring(2, 4) + "-" + digits.Substring(6);
+                return digits.Substring(0, 2) + "-" + digits.Substring(2, 4) + "-" + digits.Substring(6, 3) + "-" + digits.Substring(9);
+            }
+
+            return new string(upper.Where(c => char.IsLetterOrDigit(c) || c == '-').Take(18).ToArray());
+        }
+
+        public static bool ValidateIdFormat(string docType, string value, out string formatHint)
+        {
+            string v = FormatIdAutoDash(docType, value).Trim().ToUpperInvariant();
+            if (docType == "Passport")
+            {
+                formatHint = "Format: P1234567 (enter 7 digits)";
+                return Regex.IsMatch(v, @"^P\d{7}$");
+            }
+            if (docType == "National ID")
+            {
+                formatHint = "Format: 1234-5678-9012-3456 (16 digits)";
+                return Regex.IsMatch(v, @"^\d{4}-\d{4}-\d{4}-\d{4}$");
+            }
+            if (docType == "Driver's License")
+            {
+                formatHint = "Format: N01-23-456789 (letter + 8 digits)";
+                return Regex.IsMatch(v, @"^[A-Z]\d{2}-\d{2}-\d{6}$");
+            }
+            if (docType == "School ID")
+            {
+                formatHint = "Format: 2024-01234-TG-0";
+                return Regex.IsMatch(v, @"^[A-Z0-9]{4}(-[A-Z0-9]{1,5}){1,3}$");
+            }
+            if (docType == "Birth Cert")
+            {
+                formatHint = "Format: 2006-123456-001 (13 digits)";
+                return Regex.IsMatch(v, @"^\d{4}-\d{6}-\d{3}$");
+            }
+            if (docType == "Senior Citizen ID")
+            {
+                formatHint = "Format: SC-123456 (6 digits)";
+                return Regex.IsMatch(v, @"^SC-\d{6}$");
+            }
+            if (docType == "PWD ID")
+            {
+                formatHint = "Format: 04-3428-001-0001234 (16 digits)";
+                return Regex.IsMatch(v, @"^\d{2}-\d{4}-\d{3}-\d{7}$");
+            }
+
+            formatHint = "Enter at least 6 characters";
+            return v.Length >= 6;
+        }
+
+        public static string ClassifyPassengerAge(DateTime dob)
+        {
+            int age = CalculateAge(dob);
+            if (age <= 3) return "Infant (1-3)";
+            if (age <= 11) return "Child (4-11)";
+            return "Adult";
+        }
+
+        public static int CalculateAge(DateTime dob)
+        {
+            DateTime today = DateTime.Today;
+            int age = today.Year - dob.Year;
+            if (dob.Date > today.AddYears(-age)) age--;
+            return Math.Max(0, age);
+        }
+
         public static UserProfileInfo GetProfile(string username)
         {
             UserProfileInfo p;
@@ -433,13 +628,15 @@ namespace AeroEase
                 p = new UserProfileInfo
                 {
                     Username = username,
-                    FirstName = char.ToUpper(username[0]) + username.Substring(1),
-                    LastName = "Passenger",
+                    FirstName = "Juan",
+                    MiddleName = "",
+                    LastName = "Dela Cruz",
                     Email = username.ToLower() + "@aeroease.ph",
-                    Phone = "+63 917 000 0000",
+                    Phone = "9171234567",
+                    Gender = "Male",
                     Nationality = "Filipino",
                     DocumentType = "Passport",
-                    DocumentNumber = "P" + Math.Abs(username.GetHashCode() % 9000000 + 1000000),
+                    DocumentNumber = "P1234567",
                     DateOfBirth = DateTime.Today.AddYears(-24)
                 };
                 profiles[username] = p;
@@ -449,40 +646,42 @@ namespace AeroEase
 
         private static List<SeatInfo> BuildSeats(int flightId)
         {
-            Random r = new Random(flightId * 31);
+            Random r = new Random(flightId * 37);
             List<SeatInfo> seats = new List<SeatInfo>();
             int seatId = flightId * 1000;
+            string letters = "ABCDEF";
 
-            for (int room = 1; room <= VipRooms; room++)
+            for (int row = 1; row <= SeatRows; row++)
             {
-                bool roomTaken = room == 2;
-                for (int n = 0; n < VipSeatsPerRoom; n++)
+                string seatClass;
+                decimal fee;
+                if (row <= 2)
                 {
-                    seats.Add(new SeatInfo
-                    {
-                        SeatId = seatId++,
-                        SeatNumber = "V" + room + "-" + (n + 1),
-                        SeatClass = "VIP",
-                        Room = room,
-                        Col = n,
-                        SeatStatus = roomTaken ? "Booked" : "Available"
-                    });
+                    seatClass = "VIP";
+                    fee = VipSeatFee;
                 }
-            }
+                else if (row <= 5)
+                {
+                    seatClass = "Preferred";
+                    fee = PreferredSeatFee;
+                }
+                else
+                {
+                    seatClass = "Standard";
+                    fee = StandardSeatFee;
+                }
 
-            string letters = "ABCDEFGH";
-            for (int row = 1; row <= EconomyRows; row++)
-            {
-                for (int c = 0; c < EconomyColumns; c++)
+                for (int c = 0; c < SeatsPerRow; c++)
                 {
                     seats.Add(new SeatInfo
                     {
                         SeatId = seatId++,
-                        SeatNumber = row.ToString() + letters[c],
-                        SeatClass = "Economy",
+                        SeatNumber = row.ToString("D2") + letters[c],
+                        SeatClass = seatClass,
+                        ExtraFee = fee,
                         Row = row,
                         Col = c,
-                        SeatStatus = r.Next(100) < 25 ? "Booked" : "Available"
+                        SeatStatus = r.Next(100) < 20 ? "Booked" : "Available"
                     });
                 }
             }
@@ -513,25 +712,6 @@ namespace AeroEase
             return false;
         }
 
-        public static bool TryLockVipRoom(FlightInfo flight, int roomNumber, string user, out List<SeatInfo> roomSeats)
-        {
-            roomSeats = flight.Seats.Where(s => s.Room == roomNumber).OrderBy(s => s.Col).ToList();
-            foreach (SeatInfo s in roomSeats)
-            {
-                bool expired = s.SeatStatus == "Locked" && s.LockedUntil.HasValue && s.LockedUntil.Value < DateTime.Now;
-                bool available = s.SeatStatus == "Available" || expired || (s.SeatStatus == "Locked" && s.LockedBy == user);
-                if (!available) return false;
-            }
-
-            foreach (SeatInfo s in roomSeats)
-            {
-                s.SeatStatus = "Locked";
-                s.LockedBy = user;
-                s.LockedUntil = DateTime.Now.AddMinutes(10);
-            }
-            return true;
-        }
-
         public static void UnlockSeat(SeatInfo seat)
         {
             if (seat != null && seat.SeatStatus == "Locked")
@@ -548,42 +728,109 @@ namespace AeroEase
             foreach (SeatInfo s in seats) UnlockSeat(s);
         }
 
-        public static FareBreakdown CalculateGroupFare(FlightInfo flight, bool isVipRoom, int adults, int children, string promo)
+        public static FareBreakdown CalculateDetailedFare(FlightInfo flight, FlightInfo returnFlight,
+            List<SeatInfo> reservedSeats, List<PassengerInfo> passengers, string promo)
         {
-            int totalPax = adults + children;
-            if (totalPax <= 0) return new FareBreakdown();
+            if (flight == null || passengers == null || passengers.Count == 0)
+                return new FareBreakdown();
 
-            decimal unitRate = flight.BaseFare * (isVipRoom ? VipMultiplier : 1m);
-            decimal baseAmount = isVipRoom ? (unitRate * VipSeatsPerRoom) : (unitRate * totalPax);
-            decimal childDiscount = isVipRoom ? 0m : Math.Round(unitRate * children * ChildDiscountRate, 2);
-            decimal netBase = baseAmount - childDiscount;
+            int tripMultiplier = (returnFlight != null) ? 2 : 1;
+            decimal unitRate = flight.BaseFare + (returnFlight != null ? returnFlight.BaseFare : 0m);
 
+            decimal baseAmount = 0m;
+            decimal childDiscount = 0m;
+            decimal seniorDiscount = 0m;
+            decimal pwdDiscount = 0m;
+
+            foreach (PassengerInfo p in passengers)
+            {
+                int age = CalculateAge(p.DateOfBirth);
+                bool isFreeInfant = age <= 3;
+                bool isChild = age >= 4 && age <= 11;
+
+                decimal paxBase = isFreeInfant ? 0m : unitRate;
+                baseAmount += paxBase;
+
+                decimal paxDiscount = 0m;
+                p.AppliedDiscountAmount = 0m;
+                p.AppliedDiscountLabel = "None";
+
+                if (!isFreeInfant)
+                {
+                    if (isChild)
+                    {
+                        paxDiscount = Math.Round(unitRate * ChildDiscountRate, 2);
+                        childDiscount += paxDiscount;
+                        p.AppliedDiscountLabel = "Child Discount (" + (ChildDiscountRate * 100).ToString("0") + "%)";
+                    }
+                    else if (p.IsSeniorCitizen && !string.IsNullOrWhiteSpace(p.SeniorIdNumber))
+                    {
+                        paxDiscount = Math.Round(paxBase * SeniorDiscountRate, 2);
+                        seniorDiscount += paxDiscount;
+                        p.AppliedDiscountLabel = "Senior Citizen (" + (SeniorDiscountRate * 100).ToString("0") + "%)";
+                    }
+                    else if (p.IsPwd && !string.IsNullOrWhiteSpace(p.PwdIdNumber))
+                    {
+                        paxDiscount = Math.Round(paxBase * PwdDiscountRate, 2);
+                        pwdDiscount += paxDiscount;
+                        p.AppliedDiscountLabel = "PWD Discount (" + (PwdDiscountRate * 100).ToString("0") + "%)";
+                    }
+                }
+                else
+                {
+                    p.AppliedDiscountLabel = "Infant (Ages 1-3 Free Base Fare)";
+                }
+
+                p.AppliedDiscountAmount = paxDiscount;
+            }
+
+            decimal seatUpgradeFees = 0m;
+            if (reservedSeats != null)
+            {
+                seatUpgradeFees = reservedSeats.Sum(s => s.ExtraFee) * tripMultiplier;
+            }
+
+            decimal netBeforePromo = Math.Max(0m, baseAmount + seatUpgradeFees - childDiscount - seniorDiscount - pwdDiscount);
             decimal promoDiscount = string.Equals((promo ?? "").Trim(), PromoCode, StringComparison.OrdinalIgnoreCase)
-                ? Math.Round(netBase * 0.10m, 2) : 0m;
+                ? Math.Round(netBeforePromo * 0.10m, 2)
+                : 0m;
+
+            decimal netBase = Math.Max(0m, netBeforePromo - promoDiscount);
+            decimal taxes = Math.Round(netBase * TaxRate, 2);
+            decimal fees = ServiceFeePerPax * passengers.Count * tripMultiplier;
 
             return new FareBreakdown
             {
-                BaseAmount = baseAmount,
-                ChildDiscount = childDiscount,
-                Taxes = Math.Round(netBase * TaxRate, 2),
-                Fees = ServiceFeePerPax * totalPax,
+                BaseAmount = Math.Round(baseAmount, 2),
+                SeatUpgradeFees = Math.Round(seatUpgradeFees, 2),
+                ChildDiscount = Math.Round(childDiscount, 2),
+                SeniorDiscount = Math.Round(seniorDiscount, 2),
+                PwdDiscount = Math.Round(pwdDiscount, 2),
+                Taxes = taxes,
+                Fees = fees,
                 PromoDiscount = promoDiscount
             };
         }
 
         public static bool ProcessPayment(string method, string reference, decimal amount, out string message)
         {
-            if (reference.Trim().StartsWith("FAIL", StringComparison.OrdinalIgnoreCase))
+            if (amount < 0m)
             {
-                message = "Payment declined by the payment gateway.";
+                message = "Invalid payment amount.";
                 return false;
             }
-            message = "Payment approved.";
+            if (reference.Trim().StartsWith("FAIL", StringComparison.OrdinalIgnoreCase))
+            {
+                message = "Payment declined by the payment channel.";
+                return false;
+            }
+            message = "Payment recorded and pending verification.";
             return true;
         }
 
-        public static BookingInfo CompleteGroupBooking(string user, FlightInfo flight, bool isVipRoom, int vipRoomNumber,
-            List<SeatInfo> reservedSeats, List<PassengerInfo> passengers, FareBreakdown fare, string method, string reference)
+        public static BookingInfo SubmitReservationPendingApproval(string user, FlightInfo flight, FlightInfo returnFlight,
+            List<SeatInfo> reservedSeats, List<PassengerInfo> passengers, FareBreakdown fare,
+            string method, string reference, string proofPath)
         {
             foreach (SeatInfo seat in reservedSeats)
             {
@@ -592,34 +839,73 @@ namespace AeroEase
                 seat.LockedUntil = null;
             }
 
-            string dateTag = DateTime.Now.ToString("yyMMdd");
-            foreach (PassengerInfo p in passengers)
-            {
-                p.TicketNumber = "TKT-" + dateTag + "-" + (nextTicketSeq++).ToString("D4");
-            }
-
             int resId = nextReservationId++;
+            DateTime now = DateTime.Now;
+            string dateTag = now.ToString("yyMMdd");
+
             BookingInfo b = new BookingInfo
             {
                 ReservationId = resId,
                 PnrCode = GeneratePnr(),
-                BookingDate = DateTime.Now,
-                ReservationStatus = "Confirmed",
+                BookingDate = now,
+                ReviewDeadline = now.AddHours(24),
+                ReservationStatus = "Pending Approval",
+                TicketStatus = "Pending / Processing",
                 Username = user,
                 Flight = flight,
-                IsVipRoomBooking = isVipRoom,
-                VipRoomNumber = vipRoomNumber,
+                ReturnFlight = returnFlight,
+                IsRoundTrip = returnFlight != null,
                 ReservedSeats = new List<SeatInfo>(reservedSeats),
                 Passengers = new List<PassengerInfo>(passengers),
                 Fare = fare,
                 PaymentMethod = method,
                 PaymentReference = reference,
-                PaymentStatus = "Paid",
+                PaymentStatus = "Pending Verification",
+                PaymentProofPath = proofPath,
                 ReceiptNumber = "RCP-" + dateTag + "-" + resId.ToString("D4"),
-                PaidAt = DateTime.Now
+                PaidAt = now
             };
+
+            b.ReceiptPdfPath = Receipt.GeneratePdf(b);
+
             Bookings.Add(b);
             return b;
+        }
+
+        public static void ApproveReservationAndIssueTickets(BookingInfo b, string adminName)
+        {
+            if (b == null) return;
+
+            b.ReservationStatus = "Approved";
+            b.TicketStatus = "Ticket Issued";
+            b.PaymentStatus = "Payment Verified";
+            b.ApprovedBy = string.IsNullOrWhiteSpace(adminName) ? "Admin" : adminName;
+            b.ApprovedAt = DateTime.Now;
+            b.RejectionReason = null;
+
+            string dateTag = DateTime.Now.ToString("yyMMdd");
+            foreach (PassengerInfo p in b.Passengers)
+            {
+                if (string.IsNullOrWhiteSpace(p.TicketNumber))
+                    p.TicketNumber = "TKT-" + dateTag + "-" + (nextTicketSeq++).ToString("D4");
+
+                p.TicketPdfPath = Ticket.GeneratePdf(b, p);
+            }
+        }
+
+        public static void RejectReservation(BookingInfo b, string reason)
+        {
+            if (b == null) return;
+
+            b.ReservationStatus = "Rejected";
+            b.TicketStatus = "Not Issued";
+            b.RejectionReason = string.IsNullOrWhiteSpace(reason) ? "Rejected by administrator." : reason.Trim();
+
+            UnlockSeats(b.ReservedSeats);
+            foreach (SeatInfo s in b.ReservedSeats)
+            {
+                s.SeatStatus = "Available";
+            }
         }
 
         private static string GeneratePnr()
@@ -746,7 +1032,6 @@ namespace AeroEase
             dgv.Columns.Add("fare", "Base Fare");
             dgv.Columns.Add("seats", "Seats Left");
             dgv.SelectionChanged += (s, e) => ShowDetails();
-            dgv.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) RaiseReserve(); };
 
             Panel gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 0, 24, 0), BackColor = UiKit.Bg };
             gridHost.Controls.Add(dgv);
@@ -757,13 +1042,13 @@ namespace AeroEase
                 using (Pen p = new Pen(UiKit.Border))
                     e.Graphics.DrawLine(p, 0, 0, pnlDetails.Width, 0);
             };
-            Label lblDetailsTitle = UiKit.MakeLabel("Step 1: Selected Flight Details", 11F, FontStyle.Bold, UiKit.Navy, 24, 12);
+            Label lblDetailsTitle = UiKit.MakeLabel("Flight Schedule & Fare Preview", 11F, FontStyle.Bold, UiKit.Navy, 24, 12);
             lblDetails.Font = new Font("Segoe UI", 9.5F);
             lblDetails.ForeColor = UiKit.TextMuted;
             lblDetails.Location = new Point(24, 40);
             lblDetails.Size = new Size(680, 78);
-            lblDetails.Text = "Select a flight (e.g., Manila → Boracay) from the list to view its schedule and fares.";
-            btnReserve = UiKit.MakeButton("Proceed to Booking  →", 0, 42, 210, 44, true);
+            lblDetails.Text = "Search and select a flight, then click \"Book Flight\" to start a reservation.";
+            btnReserve = UiKit.MakeButton("Book Flight  →", 0, 42, 185, 44, true);
             btnReserve.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnReserve.Enabled = false;
             btnReserve.Click += (s, e) => RaiseReserve();
@@ -831,6 +1116,7 @@ namespace AeroEase
             dgv.Rows.Clear();
             foreach (FlightInfo f in results)
             {
+                int totalSeats = f.Seats != null && f.Seats.Count > 0 ? f.Seats.Count : PassengerStore.TotalSeats;
                 int idx = dgv.Rows.Add(
                     f.FlightNumber,
                     f.Route,
@@ -839,7 +1125,7 @@ namespace AeroEase
                     f.Arrival.ToString("h:mm tt"),
                     f.Aircraft,
                     PassengerStore.Money(f.BaseFare),
-                    f.AvailableSeats + " left");
+                    f.AvailableSeats + "/" + totalSeats);
                 dgv.Rows[idx].Tag = f;
             }
 
@@ -847,7 +1133,7 @@ namespace AeroEase
             if (results.Count == 0)
                 lblDetails.Text = "No flights found for your search. Try changing the route or date.";
             else
-                lblDetails.Text = results.Count + " flight(s) available. Select a flight and click \"Proceed to Booking\".";
+                lblDetails.Text = results.Count + " flight(s) available. Select a flight and click \"Book Flight\".";
             btnReserve.Enabled = false;
         }
 
@@ -863,12 +1149,13 @@ namespace AeroEase
             btnReserve.Enabled = f != null;
             if (f == null) return;
 
-            TimeSpan dur = f.Arrival - f.Departure;
+            int totalSeats = f.Seats != null && f.Seats.Count > 0 ? f.Seats.Count : PassengerStore.TotalSeats;
+            TimeSpan dur = f.Duration;
             lblDetails.Text =
-                f.FlightNumber + "   " + f.Origin.City + " (" + f.Origin.Name + ")  →  " + f.Destination.City + " (" + f.Destination.Name + ")\r\n" +
+                f.FlightNumber + " (" + f.Airline + ")   " + f.Origin.City + " (" + f.Origin.Name + ")  →  " + f.Destination.City + " (" + f.Destination.Name + ")\r\n" +
                 "Departs: " + f.Departure.ToString("dddd, MMM d yyyy h:mm tt") + "     Arrives: " + f.Arrival.ToString("h:mm tt") +
                 "     Duration: " + (int)dur.TotalHours + "h " + dur.Minutes + "m\r\n" +
-                "Economy Base Fare: " + PassengerStore.Money(f.BaseFare) + "/pax (20% off for Children)   |   Private VIP Room: 6-seat suite";
+                "Base Fare: " + PassengerStore.Money(f.BaseFare) + "/pax   |   Available Seats: " + f.AvailableSeats + " / " + totalSeats;
         }
 
         private void RaiseReserve()
@@ -883,50 +1170,65 @@ namespace AeroEase
     {
         public event Action<BookingInfo> BookingCompleted;
         public event Action ReservationCancelled;
-        public event Action BrowseFlightsRequested;
 
         private readonly string user;
         private FlightInfo current;
-        private bool suppressFlightCombo;
+        private FlightInfo selectedReturnFlight;
+        private int currentStep = 1;
 
-        private bool isVipRoomMode;
-        private int selectedVipRoom;
         private readonly List<SeatInfo> selectedSeats = new List<SeatInfo>();
         private readonly Dictionary<SeatInfo, SeatButton> seatButtons = new Dictionary<SeatInfo, SeatButton>();
         private readonly List<PassengerFormEntry> paxEntries = new List<PassengerFormEntry>();
 
-        private readonly Panel pnlContent = new Panel();
-        private readonly ComboBox cboFlightPicker = new ComboBox();
-        private readonly Button btnBrowseFlights;
+        private readonly Panel pnlWizardBody = new Panel();
+        private readonly Panel pnlStepIndicator = new Panel();
+        private readonly Panel pnlFooterNav = new Panel();
+        private readonly Button btnBack;
+        private readonly Button btnNext;
+        private readonly Button btnCancelWizard;
+
+        private readonly DateTimePicker dtpStepDepart = new DateTimePicker();
+        private readonly Button btnStepFindFlights;
+        private readonly Button btnStepAllFlights;
+        private readonly DataGridView dgvStepFlights = new DataGridView();
+        private readonly Label lblStep1FlightInfo = new Label();
 
         private readonly NumericUpDown nudAdults = new NumericUpDown();
         private readonly NumericUpDown nudChildren = new NumericUpDown();
         private readonly Label lblTotalPaxBadge = new Label();
+        private readonly Label lblAgeRules = new Label();
+
         private readonly Panel pnlPaxList = new Panel();
 
         private readonly Label lblSeatChosen = new Label();
         private readonly Panel pnlSeats = new Panel();
 
-        private readonly Label lblBase = new Label();
-        private readonly Label lblChildDisc = new Label();
-        private readonly Label lblTaxes = new Label();
-        private readonly Label lblFees = new Label();
-        private readonly Label lblPromoDisc = new Label();
-        private readonly Label lblTotal = new Label();
+        private readonly Label lblSummaryText = new Label();
         private readonly TextBox txtPromo = new TextBox();
+        private readonly Label lblPromoStatus = new Label();
+
+        private readonly Label lblPaymentAmountDue = new Label();
         private readonly ComboBox cboMethod = new ComboBox();
         private readonly TextBox txtReference = new TextBox();
+        private readonly TextBox txtProofPath = new TextBox();
+        private readonly PictureBox picProofPreview = new PictureBox();
 
         private class PassengerFormEntry
         {
             public int Index { get; set; }
             public string Type { get; set; }
             public TextBox FirstName { get; set; }
+            public TextBox MiddleName { get; set; }
             public TextBox LastName { get; set; }
             public DateTimePicker Dob { get; set; }
+            public ComboBox Gender { get; set; }
             public TextBox Nationality { get; set; }
             public ComboBox DocType { get; set; }
             public TextBox DocNumber { get; set; }
+            public CheckBox SeniorCitizen { get; set; }
+            public TextBox SeniorId { get; set; }
+            public CheckBox Pwd { get; set; }
+            public TextBox PwdId { get; set; }
             public Label SeatTag { get; set; }
         }
 
@@ -937,21 +1239,611 @@ namespace AeroEase
             BackColor = UiKit.Bg;
             Dock = DockStyle.Fill;
 
-            pnlContent.Dock = DockStyle.Fill;
-            pnlContent.AutoScroll = true;
-            pnlContent.BackColor = UiKit.Bg;
+            pnlStepIndicator.Dock = DockStyle.Top;
+            pnlStepIndicator.Height = 64;
+            pnlStepIndicator.BackColor = UiKit.Navy;
+            pnlStepIndicator.Paint += StepIndicator_Paint;
 
-            btnBrowseFlights = UiKit.MakeButton("Search / Filter Flights", 0, 10, 175, 34, false);
-            btnBrowseFlights.BackColor = UiKit.GoldBright;
-            btnBrowseFlights.ForeColor = UiKit.Navy;
-            btnBrowseFlights.FlatAppearance.BorderColor = UiKit.GoldBright;
-            btnBrowseFlights.Click += (s, e) =>
+            pnlWizardBody.Dock = DockStyle.Fill;
+            pnlWizardBody.BackColor = UiKit.Bg;
+            pnlWizardBody.Padding = new Padding(24, 16, 24, 12);
+
+            pnlFooterNav.Dock = DockStyle.Bottom;
+            pnlFooterNav.Height = 64;
+            pnlFooterNav.BackColor = Color.White;
+            pnlFooterNav.Paint += (s, e) =>
             {
-                if (BrowseFlightsRequested != null) BrowseFlightsRequested();
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawLine(p, 0, 0, pnlFooterNav.Width, 0);
             };
 
-            BuildContent();
-            Controls.Add(pnlContent);
+            btnCancelWizard = UiKit.MakeButton("Cancel / Reset", 24, 14, 140, 36, false);
+            btnCancelWizard.Click += (s, e) => CancelReservation();
+
+            btnBack = UiKit.MakeButton("← Back", 0, 14, 130, 36, false);
+            btnBack.Click += (s, e) => GoToStep(currentStep - 1);
+
+            btnNext = UiKit.MakeButton("Next Step →", 0, 14, 175, 36, true);
+            btnNext.Click += (s, e) => HandleNextClicked();
+
+            pnlFooterNav.Controls.AddRange(new Control[] { btnCancelWizard, btnBack, btnNext });
+            pnlFooterNav.Resize += (s, e) =>
+            {
+                btnNext.Left = pnlFooterNav.Width - btnNext.Width - 24;
+                btnBack.Left = btnNext.Left - btnBack.Width - 12;
+            };
+
+            btnStepFindFlights = UiKit.MakeButton("Find Flights", 0, 14, 115, 32, true);
+            btnStepAllFlights = UiKit.MakeButton("All Flights", 0, 14, 100, 32, false);
+
+            BuildStep1();
+            BuildStep2();
+            BuildStep3();
+            BuildStep4();
+            BuildStep5();
+            BuildStep6();
+
+            Controls.Add(pnlWizardBody);
+            Controls.Add(pnlFooterNav);
+            Controls.Add(pnlStepIndicator);
+
+            GoToStep(1);
+        }
+
+        private void StepIndicator_Paint(object sender, PaintEventArgs e)
+        {
+            string[] steps =
+            {
+                "1. Flight",
+                "2. Passengers",
+                "3. Traveller Info",
+                "4. Seats",
+                "5. Summary",
+                "6. Payment"
+            };
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int w = pnlStepIndicator.Width - 48;
+            int stepW = Math.Max(110, w / steps.Length);
+            int startX = 24;
+
+            for (int i = 0; i < steps.Length; i++)
+            {
+                int stepNum = i + 1;
+                bool active = stepNum == currentStep;
+                bool done = stepNum < currentStep;
+
+                Color bg = active ? UiKit.GoldBright : (done ? Color.FromArgb(30, 64, 124) : Color.FromArgb(23, 46, 89));
+                Color fg = active ? UiKit.Navy : Color.White;
+
+                Rectangle pill = new Rectangle(startX + i * stepW, 14, stepW - 8, 36);
+                using (SolidBrush b = new SolidBrush(bg))
+                    g.FillRectangle(b, pill);
+
+                using (Font f = new Font("Segoe UI", 9F, active ? FontStyle.Bold : FontStyle.Regular))
+                using (SolidBrush tb = new SolidBrush(fg))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    string label = (done ? "✓ " : "") + steps[i];
+                    g.DrawString(label, f, tb, pill, sf);
+                }
+            }
+        }
+
+        private Panel CreateStepContainer(string title, string subtitle)
+        {
+            Panel p = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Visible = false };
+            p.Paint += (s, e) =>
+            {
+                using (Pen pen = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+            };
+            p.Controls.Add(UiKit.MakeLabel(title, 13F, FontStyle.Bold, UiKit.Navy, 20, 14));
+            p.Controls.Add(UiKit.MakeLabel(subtitle, 9F, FontStyle.Regular, UiKit.TextMuted, 20, 40));
+            return p;
+        }
+
+        private Panel step1Panel, step2Panel, step3Panel, step4Panel, step5Panel, step6Panel;
+
+        private void BuildStep1()
+        {
+            step1Panel = CreateStepContainer("Step 1 – Flight Selection",
+                "Select a flight for this reservation (maximum 15 passengers per reservation).");
+
+            dtpStepDepart.Size = new Size(138, 28);
+            dtpStepDepart.Format = DateTimePickerFormat.Short;
+            dtpStepDepart.MinDate = DateTime.Today;
+            UiKit.StyleInput(dtpStepDepart);
+
+            btnStepFindFlights.Click += (s, e) => PopulateStep1Flights(false);
+            btnStepAllFlights.Click += (s, e) => PopulateStep1Flights(true);
+
+            UiKit.StyleGrid(dgvStepFlights);
+            dgvStepFlights.Location = new Point(20, 74);
+            dgvStepFlights.Columns.Add("num", "Flight No.");
+            dgvStepFlights.Columns.Add("airline", "Airline");
+            dgvStepFlights.Columns.Add("route", "Route");
+            dgvStepFlights.Columns.Add("dep", "Departure");
+            dgvStepFlights.Columns.Add("arr", "Arrival");
+            dgvStepFlights.Columns.Add("dur", "Duration");
+            dgvStepFlights.Columns.Add("fare", "Fare");
+            dgvStepFlights.Columns.Add("seats", "Available Seats");
+            dgvStepFlights.SelectionChanged += (s, e) => OnStep1FlightSelected();
+
+            lblStep1FlightInfo.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            lblStep1FlightInfo.ForeColor = UiKit.Navy;
+            lblStep1FlightInfo.AutoSize = true;
+            lblStep1FlightInfo.Location = new Point(20, 440);
+            lblStep1FlightInfo.Text = "No flight selected yet.";
+
+            step1Panel.Controls.AddRange(new Control[]
+            {
+                dtpStepDepart, btnStepFindFlights, btnStepAllFlights,
+                dgvStepFlights, lblStep1FlightInfo
+            });
+
+            step1Panel.Resize += (s, e) =>
+            {
+                int rightEdge = step1Panel.Width - 20;
+                btnStepAllFlights.Location = new Point(rightEdge - btnStepAllFlights.Width, 16);
+                btnStepFindFlights.Location = new Point(btnStepAllFlights.Left - btnStepFindFlights.Width - 8, 16);
+                dtpStepDepart.Location = new Point(btnStepFindFlights.Left - dtpStepDepart.Width - 10, 18);
+
+                dgvStepFlights.Size = new Size(Math.Max(600, step1Panel.Width - 40), Math.Max(180, step1Panel.Height - 134));
+                lblStep1FlightInfo.Top = dgvStepFlights.Bottom + 10;
+            };
+
+            pnlWizardBody.Controls.Add(step1Panel);
+            PopulateStep1Flights(true);
+        }
+
+        private void PopulateStep1Flights(bool ignoreDate = false)
+        {
+            DateTime? depDate = ignoreDate ? null : (DateTime?)dtpStepDepart.Value.Date;
+
+            List<FlightInfo> list = PassengerStore.SearchFlights(null, null, depDate);
+            if (list.Count == 0 && !ignoreDate)
+            {
+                list = PassengerStore.SearchFlights(null, null, null);
+            }
+
+            dgvStepFlights.Rows.Clear();
+            foreach (FlightInfo f in list)
+            {
+                TimeSpan d = f.Duration;
+                int totalSeats = f.Seats != null && f.Seats.Count > 0 ? f.Seats.Count : PassengerStore.TotalSeats;
+                int rowIdx = dgvStepFlights.Rows.Add(
+                    f.FlightNumber,
+                    f.Airline,
+                    f.Route,
+                    f.Departure.ToString("ddd, MMM d  h:mm tt"),
+                    f.Arrival.ToString("h:mm tt"),
+                    (int)d.TotalHours + "h " + d.Minutes + "m",
+                    PassengerStore.Money(f.BaseFare),
+                    f.AvailableSeats + "/" + totalSeats);
+                dgvStepFlights.Rows[rowIdx].Tag = f;
+
+                if (current != null && f.FlightId == current.FlightId)
+                    dgvStepFlights.Rows[rowIdx].Selected = true;
+            }
+        }
+
+        private void OnStep1FlightSelected()
+        {
+            if (dgvStepFlights.SelectedRows.Count == 0) return;
+            FlightInfo f = dgvStepFlights.SelectedRows[0].Tag as FlightInfo;
+            if (f == null) return;
+
+            if (current == null || current.FlightId != f.FlightId)
+            {
+                ReleaseSeats();
+                current = f;
+                BuildSeatMap();
+            }
+
+            selectedReturnFlight = null;
+
+            lblStep1FlightInfo.Text = "Selected: " + f.FlightNumber + " (" + f.Airline + ")  •  " +
+                f.Origin.City + " → " + f.Destination.City + "  •  " +
+                f.Departure.ToString("MMM dd, yyyy hh:mm tt") + "  •  " + PassengerStore.Money(f.BaseFare);
+        }
+
+        private void BuildStep2()
+        {
+            step2Panel = CreateStepContainer("Step 2 – Passenger Selection",
+                "Maximum 15 passengers per reservation. Choose the number of adults and children.");
+
+            Panel adultCard = new Panel
+            {
+                Location = new Point(24, 76),
+                Size = new Size(370, 142),
+                BackColor = Color.FromArgb(248, 250, 252)
+            };
+            adultCard.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(p, 0, 0, adultCard.Width - 1, adultCard.Height - 1);
+            };
+            adultCard.Controls.Add(UiKit.MakeLabel("ADULTS  •  Ages 12+", 10.5F, FontStyle.Bold, UiKit.Navy, 18, 16));
+            adultCard.Controls.Add(UiKit.MakeLabel("Full fare (Senior / PWD discount eligible)", 8.5F, FontStyle.Regular, UiKit.TextMuted, 18, 42));
+
+            Button btnAdultMinus = UiKit.MakeButton("-", 18, 78, 44, 38, false);
+            nudAdults.Location = new Point(72, 80);
+            nudAdults.Size = new Size(88, 34);
+            nudAdults.Minimum = 1;
+            nudAdults.Maximum = PassengerStore.MaxPassengersPerBooking;
+            nudAdults.Value = 1;
+            nudAdults.TextAlign = HorizontalAlignment.Center;
+            UiKit.StyleInput(nudAdults);
+            Button btnAdultPlus = UiKit.MakeButton("+", 170, 78, 44, 38, true);
+
+            btnAdultMinus.Click += (s, e) => { if (nudAdults.Value > 1) nudAdults.Value--; };
+            btnAdultPlus.Click += (s, e) =>
+            {
+                if (TotalPassengers() < PassengerStore.MaxPassengersPerBooking) nudAdults.Value++;
+                else ShowMaxPaxMessage();
+            };
+
+            adultCard.Controls.AddRange(new Control[] { btnAdultMinus, nudAdults, btnAdultPlus });
+
+            Panel childCard = new Panel
+            {
+                Location = new Point(414, 76),
+                Size = new Size(370, 142),
+                BackColor = Color.FromArgb(248, 250, 252)
+            };
+            childCard.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(p, 0, 0, childCard.Width - 1, childCard.Height - 1);
+            };
+            childCard.Controls.Add(UiKit.MakeLabel("CHILDREN  •  Ages 1–11", 10.5F, FontStyle.Bold, UiKit.Navy, 18, 16));
+            childCard.Controls.Add(UiKit.MakeLabel("Ages 1–3 free base fare  |  Ages 4–11 " + (PassengerStore.ChildDiscountRate * 100).ToString("0") + "% off", 8.5F, FontStyle.Regular, UiKit.TextMuted, 18, 42));
+
+            Button btnChildMinus = UiKit.MakeButton("-", 18, 78, 44, 38, false);
+            nudChildren.Location = new Point(72, 80);
+            nudChildren.Size = new Size(88, 34);
+            nudChildren.Minimum = 0;
+            nudChildren.Maximum = PassengerStore.MaxPassengersPerBooking - 1;
+            nudChildren.Value = 0;
+            nudChildren.TextAlign = HorizontalAlignment.Center;
+            UiKit.StyleInput(nudChildren);
+            Button btnChildPlus = UiKit.MakeButton("+", 170, 78, 44, 38, true);
+
+            btnChildMinus.Click += (s, e) => { if (nudChildren.Value > 0) nudChildren.Value--; };
+            btnChildPlus.Click += (s, e) =>
+            {
+                if (TotalPassengers() < PassengerStore.MaxPassengersPerBooking) nudChildren.Value++;
+                else ShowMaxPaxMessage();
+            };
+
+            childCard.Controls.AddRange(new Control[] { btnChildMinus, nudChildren, btnChildPlus });
+
+            lblTotalPaxBadge.Location = new Point(24, 238);
+            lblTotalPaxBadge.Size = new Size(760, 46);
+            lblTotalPaxBadge.BackColor = Color.FromArgb(241, 245, 249);
+            lblTotalPaxBadge.ForeColor = UiKit.Navy;
+            lblTotalPaxBadge.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+            lblTotalPaxBadge.TextAlign = ContentAlignment.MiddleCenter;
+            lblTotalPaxBadge.Text = "Total Passengers: 1 / 15  (Maximum 15 passengers per reservation)";
+
+            nudAdults.ValueChanged += (s, e) => OnPassengerQuantityChanged();
+            nudChildren.ValueChanged += (s, e) => OnPassengerQuantityChanged();
+
+            lblAgeRules.Font = new Font("Segoe UI", 9.5F);
+            lblAgeRules.ForeColor = UiKit.TextMuted;
+            lblAgeRules.AutoSize = true;
+            lblAgeRules.Location = new Point(24, 304);
+            lblAgeRules.Text =
+                "• Maximum 15 passengers per reservation only.\r\n" +
+                "• Ages 1–3: Free base fare   |   Ages 4–11: " + (PassengerStore.ChildDiscountRate * 100).ToString("0") + "% child discount\r\n" +
+                "• Ages 12+: Eligible for Senior Citizen or PWD discount (" + (PassengerStore.SeniorDiscountRate * 100).ToString("0") + "%).";
+
+            step2Panel.Controls.AddRange(new Control[] { adultCard, childCard, lblTotalPaxBadge, lblAgeRules });
+            step2Panel.Resize += (s, e) =>
+            {
+                int availW = Math.Max(740, step2Panel.Width - 48);
+                int halfW = (availW - 18) / 2;
+                adultCard.Width = halfW;
+                childCard.Location = new Point(24 + halfW + 18, 76);
+                childCard.Width = halfW;
+                lblTotalPaxBadge.Width = availW;
+            };
+
+            pnlWizardBody.Controls.Add(step2Panel);
+        }
+
+        private void ShowMaxPaxMessage()
+        {
+            MessageBox.Show("Maximum 15 passengers per reservation only.",
+                "Maximum 15 Passengers", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void ApplyAutoDashToTextBox(TextBox tb, Func<string> docTypeProvider)
+        {
+            bool guard = false;
+            tb.TextChanged += (s, e) =>
+            {
+                if (guard) return;
+                guard = true;
+                string formatted = PassengerStore.FormatIdAutoDash(docTypeProvider(), tb.Text);
+                if (tb.Text != formatted)
+                {
+                    tb.Text = formatted;
+                    tb.SelectionStart = tb.Text.Length;
+                }
+                guard = false;
+            };
+        }
+
+        private void BuildStep3()
+        {
+            step3Panel = CreateStepContainer("Step 3 – Traveller Information",
+                "Enter numbers/characters only—dashes (-) and prefixes are applied automatically per ID type.");
+
+            pnlPaxList.Location = new Point(20, 68);
+            pnlPaxList.AutoScroll = true;
+            pnlPaxList.BackColor = Color.White;
+            step3Panel.Controls.Add(pnlPaxList);
+
+            step3Panel.Resize += (s, e) =>
+            {
+                pnlPaxList.Size = new Size(Math.Max(600, step3Panel.Width - 40), Math.Max(220, step3Panel.Height - 86));
+            };
+
+            pnlWizardBody.Controls.Add(step3Panel);
+        }
+
+        private void BuildStep4()
+        {
+            step4Panel = CreateStepContainer("Step 4 – Seat Selection",
+                "Rows 1–2: VIP Seat #1 & #2 (selecting a VIP block reserves all 6 seats in that block)   |   Rows 3–5: Preferred   |   Rows 6+: Standard");
+
+            lblSeatChosen.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            lblSeatChosen.ForeColor = UiKit.Gold;
+            lblSeatChosen.AutoSize = true;
+            lblSeatChosen.Location = new Point(20, 68);
+            lblSeatChosen.Text = "Select seats matching your passenger count";
+
+            pnlSeats.Location = new Point(20, 96);
+            pnlSeats.AutoScroll = true;
+            pnlSeats.BackColor = Color.White;
+            pnlSeats.MouseEnter += (s, e) => pnlSeats.Focus();
+
+            Label legend = UiKit.MakeLabel(
+                "Gold Tint = VIP (Rows 1–2, 6 Seats/Block)   |   Blue Tint = Preferred (Rows 3–5)   |   White/Slate = Standard (Rows 6+)   |   Bright Gold = Selected   |   Gray = Taken",
+                8.5F, FontStyle.Bold, UiKit.TextMuted, 20, 0);
+
+            step4Panel.Controls.AddRange(new Control[] { lblSeatChosen, pnlSeats, legend });
+            step4Panel.Resize += (s, e) =>
+            {
+                pnlSeats.Size = new Size(Math.Max(600, step4Panel.Width - 40), Math.Max(200, step4Panel.Height - 135));
+                legend.Top = step4Panel.Height - 28;
+            };
+
+            pnlWizardBody.Controls.Add(step4Panel);
+        }
+
+        private void BuildStep5()
+        {
+            step5Panel = CreateStepContainer("Step 5 – Booking Summary",
+                "Review flight, passengers, seats, discounts, taxes, and promo code before payment.");
+
+            lblSummaryText.Font = new Font("Segoe UI", 9.5F);
+            lblSummaryText.ForeColor = UiKit.TextDark;
+            lblSummaryText.AutoSize = true;
+            lblSummaryText.Location = new Point(20, 72);
+
+            Label lblPromo = UiKit.MakeLabel("Promo Code (Try - helloworld):", 9F, FontStyle.Bold, UiKit.Navy, 20, 0);
+            txtPromo.Width = 220;
+            UiKit.StyleInput(txtPromo);
+            txtPromo.TextChanged += (s, e) => RefreshBookingSummary();
+
+            lblPromoStatus.Font = new Font("Segoe UI", 8.8F, FontStyle.Bold);
+            lblPromoStatus.ForeColor = UiKit.TextMuted;
+            lblPromoStatus.AutoSize = true;
+            lblPromoStatus.Left = 250;
+
+            step5Panel.Controls.AddRange(new Control[] { lblSummaryText, lblPromo, txtPromo, lblPromoStatus });
+            step5Panel.Resize += (s, e) =>
+            {
+                lblPromo.Top = step5Panel.Height - 68;
+                txtPromo.Top = step5Panel.Height - 44;
+                txtPromo.Left = 20;
+                lblPromoStatus.Top = step5Panel.Height - 38;
+                lblPromoStatus.Left = 250;
+            };
+
+            pnlWizardBody.Controls.Add(step5Panel);
+        }
+
+        private void BuildStep6()
+        {
+            step6Panel = CreateStepContainer("Step 6 – Payment",
+                "Select payment method, enter 9-digit reference number (+639), and attach optional proof image.");
+
+            lblPaymentAmountDue.Font = new Font("Segoe UI", 13F, FontStyle.Bold);
+            lblPaymentAmountDue.ForeColor = UiKit.Navy;
+            lblPaymentAmountDue.AutoSize = true;
+            lblPaymentAmountDue.Location = new Point(24, 72);
+
+            step6Panel.Controls.Add(UiKit.MakeLabel("Payment Method", 9F, FontStyle.Bold, UiKit.TextMuted, 24, 112));
+            cboMethod.Location = new Point(24, 134);
+            cboMethod.Width = 240;
+            cboMethod.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboMethod.Items.AddRange(new object[] { "GCash", "Maya", "Bank Transfer", "Cash" });
+            cboMethod.SelectedIndex = 0;
+            UiKit.StyleInput(cboMethod);
+
+            step6Panel.Controls.Add(UiKit.MakeLabel("Payment Reference No. (+639 + 9 digits only)", 9F, FontStyle.Bold, UiKit.TextMuted, 24, 174));
+            Label lblPrefix = new Label
+            {
+                Text = "+639",
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+                ForeColor = UiKit.Navy,
+                BackColor = Color.FromArgb(241, 245, 249),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(24, 196),
+                Size = new Size(48, 25)
+            };
+            txtReference.Location = new Point(74, 196);
+            txtReference.Width = 190;
+            txtReference.MaxLength = 9;
+            txtReference.KeyPress += (s, e) =>
+            {
+                if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
+                    e.Handled = true;
+            };
+            UiKit.StyleInput(txtReference);
+
+            step6Panel.Controls.Add(UiKit.MakeLabel("Payment Proof Image", 9F, FontStyle.Bold, UiKit.TextMuted, 24, 236));
+            txtProofPath.Location = new Point(24, 258);
+            txtProofPath.Width = 340;
+            txtProofPath.ReadOnly = true;
+            UiKit.StyleInput(txtProofPath);
+
+            Button btnBrowseProof = UiKit.MakeButton("Select Image...", 370, 256, 98, 28, false);
+            btnBrowseProof.Click += (s, e) =>
+            {
+                using (OpenFileDialog ofd = new OpenFileDialog())
+                {
+                    ofd.Filter = "Image Files|*.png;*.jpg;*.jpeg;*.bmp";
+                    if (ofd.ShowDialog(this) == DialogResult.OK)
+                    {
+                        txtProofPath.Text = ofd.FileName;
+                        LoadProofImage(ofd.FileName);
+                    }
+                }
+            };
+
+            picProofPreview.Location = new Point(495, 112);
+            picProofPreview.Size = new Size(270, 210);
+            picProofPreview.BorderStyle = BorderStyle.FixedSingle;
+            picProofPreview.SizeMode = PictureBoxSizeMode.Zoom;
+            picProofPreview.BackColor = Color.FromArgb(248, 250, 252);
+
+            step6Panel.Controls.Add(UiKit.MakeLabel("Proof Preview", 9F, FontStyle.Bold, UiKit.TextMuted, 495, 90));
+
+            Button btnSubmitPay = UiKit.MakeButton("Submit Payment & Generate Receipt", 24, 306, 290, 44, true);
+            btnSubmitPay.Click += (s, e) => ConfirmPayment();
+
+            step6Panel.Controls.AddRange(new Control[]
+            {
+                lblPaymentAmountDue, cboMethod, lblPrefix, txtReference,
+                txtProofPath, btnBrowseProof, picProofPreview, btnSubmitPay
+            });
+
+            pnlWizardBody.Controls.Add(step6Panel);
+        }
+
+        private void LoadProofImage(string path)
+        {
+            if (picProofPreview.Image != null)
+            {
+                picProofPreview.Image.Dispose();
+                picProofPreview.Image = null;
+            }
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            {
+                using (Image temp = Image.FromFile(path))
+                {
+                    picProofPreview.Image = new Bitmap(temp);
+                }
+            }
+        }
+
+        private void GoToStep(int step)
+        {
+            if (step < 1) step = 1;
+            if (step > 6) step = 6;
+            currentStep = step;
+
+            step1Panel.Visible = currentStep == 1;
+            step2Panel.Visible = currentStep == 2;
+            step3Panel.Visible = currentStep == 3;
+            step4Panel.Visible = currentStep == 4;
+            step5Panel.Visible = currentStep == 5;
+            step6Panel.Visible = currentStep == 6;
+
+            btnBack.Enabled = currentStep > 1;
+            btnNext.Visible = currentStep < 6;
+            btnNext.Text = currentStep == 5 ? "Proceed to Payment →" : "Next Step →";
+
+            if (currentStep == 2) OnPassengerQuantityChanged();
+            if (currentStep == 3) RebuildPassengerForms();
+            if (currentStep == 4) { BuildSeatMap(); RefreshSeatColors(); }
+            if (currentStep == 5) RefreshBookingSummary();
+            if (currentStep == 6)
+            {
+                FareBreakdown f = GetCurrentFare();
+                lblPaymentAmountDue.Text = "Final Payment Amount Due: " + PassengerStore.Money(f.Total);
+            }
+
+            pnlStepIndicator.Invalidate();
+        }
+
+        private void HandleNextClicked()
+        {
+            string err = ValidateCurrentStep(currentStep);
+            if (err != null)
+            {
+                MessageBox.Show(err, "Step " + currentStep + " Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            GoToStep(currentStep + 1);
+        }
+
+        private string ValidateCurrentStep(int step)
+        {
+            if (step == 1)
+            {
+                if (current == null) return "Please select a flight first.";
+            }
+            else if (step == 2)
+            {
+                int total = TotalPassengers();
+                if (total <= 0) return "Select at least 1 passenger.";
+                if (total > PassengerStore.MaxPassengersPerBooking)
+                    return "Maximum 15 passengers per reservation only.";
+            }
+            else if (step == 3)
+            {
+                for (int i = 0; i < paxEntries.Count; i++)
+                {
+                    PassengerFormEntry p = paxEntries[i];
+                    string tag = "Passenger " + (i + 1);
+                    if (string.IsNullOrWhiteSpace(p.FirstName.Text)) return tag + ": First Name is required.";
+                    if (string.IsNullOrWhiteSpace(p.LastName.Text)) return tag + ": Last Name is required.";
+                    if (string.IsNullOrWhiteSpace(p.Nationality.Text)) return tag + ": Nationality is required.";
+
+                    string docType = p.DocType.SelectedItem != null ? p.DocType.SelectedItem.ToString() : "Passport";
+                    string hint;
+                    if (!PassengerStore.ValidateIdFormat(docType, p.DocNumber.Text, out hint))
+                        return tag + ": Invalid " + docType + " number. " + hint;
+
+                    if (p.SeniorCitizen.Checked)
+                    {
+                        string scHint;
+                        if (!PassengerStore.ValidateIdFormat("Senior Citizen ID", p.SeniorId.Text, out scHint))
+                            return tag + ": Invalid Senior ID. " + scHint;
+                    }
+
+                    if (p.Pwd.Checked)
+                    {
+                        string pwdHint;
+                        if (!PassengerStore.ValidateIdFormat("PWD ID", p.PwdId.Text, out pwdHint))
+                            return tag + ": Invalid PWD ID. " + pwdHint;
+                    }
+                }
+            }
+            else if (step == 4)
+            {
+                int needed = TotalPassengers();
+                if (selectedSeats.Count < needed)
+                    return "Please select at least " + needed + " seat(s) for your passengers (" + selectedSeats.Count + " selected).";
+            }
+            return null;
         }
 
         public void EnsureFlightLoaded()
@@ -960,286 +1852,34 @@ namespace AeroEase
             {
                 List<FlightInfo> available = PassengerStore.SearchFlights(null, null, null);
                 if (available.Count > 0)
-                {
                     StartReservation(available[0]);
-                }
             }
-            else
-            {
-                RefreshFlightDropdown();
-            }
-        }
-
-        private void RefreshFlightDropdown()
-        {
-            suppressFlightCombo = true;
-            cboFlightPicker.Items.Clear();
-            List<FlightInfo> available = PassengerStore.SearchFlights(null, null, null);
-            foreach (FlightInfo f in available)
-            {
-                cboFlightPicker.Items.Add(f);
-            }
-            if (current != null)
-            {
-                for (int i = 0; i < cboFlightPicker.Items.Count; i++)
-                {
-                    if (((FlightInfo)cboFlightPicker.Items[i]).FlightId == current.FlightId)
-                    {
-                        cboFlightPicker.SelectedIndex = i;
-                        break;
-                    }
-                }
-            }
-            suppressFlightCombo = false;
-        }
-
-        private void BuildContent()
-        {
-            Panel bannerCard = new Panel
-            {
-                Location = new Point(20, 14),
-                Size = new Size(1060, 54),
-                BackColor = UiKit.Navy
-            };
-            Label lblSelectFlight = UiKit.MakeLabel("1. Select Flight:", 10.5F, FontStyle.Bold, UiKit.GoldBright, 16, 16);
-
-            cboFlightPicker.Location = new Point(148, 13);
-            cboFlightPicker.Size = new Size(680, 30);
-            cboFlightPicker.DropDownStyle = ComboBoxStyle.DropDownList;
-            UiKit.StyleInput(cboFlightPicker);
-            cboFlightPicker.SelectedIndexChanged += (s, e) =>
-            {
-                if (suppressFlightCombo) return;
-                FlightInfo chosen = cboFlightPicker.SelectedItem as FlightInfo;
-                if (chosen != null && chosen != current)
-                {
-                    StartReservation(chosen);
-                }
-            };
-
-            bannerCard.Controls.AddRange(new Control[] { lblSelectFlight, cboFlightPicker, btnBrowseFlights });
-            pnlContent.Controls.Add(bannerCard);
-
-            Panel pnlLeftCol = MakeCard(0, 0, 360, 645, "2. Passenger Quantity & 3. Passenger Info");
-
-            Panel pnlQtyBox = new Panel
-            {
-                Location = new Point(16, 42),
-                Size = new Size(328, 86),
-                BackColor = Color.FromArgb(248, 250, 252)
-            };
-            pnlQtyBox.Paint += (s, e) =>
-            {
-                using (Pen p = new Pen(UiKit.Border))
-                    e.Graphics.DrawRectangle(p, 0, 0, pnlQtyBox.Width - 1, pnlQtyBox.Height - 1);
-            };
-
-            pnlQtyBox.Controls.Add(UiKit.MakeLabel("Adults (12+ yrs)", 8.5F, FontStyle.Bold, UiKit.TextDark, 12, 10));
-            nudAdults.Location = new Point(12, 32);
-            nudAdults.Size = new Size(85, 28);
-            nudAdults.Minimum = 1;
-            nudAdults.Maximum = 6;
-            nudAdults.Value = 2;
-            UiKit.StyleInput(nudAdults);
-
-            pnlQtyBox.Controls.Add(UiKit.MakeLabel("Children (2-11 yrs)", 8.5F, FontStyle.Bold, UiKit.TextDark, 112, 10));
-            nudChildren.Location = new Point(112, 32);
-            nudChildren.Size = new Size(85, 28);
-            nudChildren.Minimum = 0;
-            nudChildren.Maximum = 5;
-            nudChildren.Value = 3;
-            UiKit.StyleInput(nudChildren);
-
-            lblTotalPaxBadge.Location = new Point(212, 24);
-            lblTotalPaxBadge.Size = new Size(104, 42);
-            lblTotalPaxBadge.BackColor = UiKit.GoldBright;
-            lblTotalPaxBadge.ForeColor = UiKit.Navy;
-            lblTotalPaxBadge.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            lblTotalPaxBadge.TextAlign = ContentAlignment.MiddleCenter;
-            lblTotalPaxBadge.Text = "5 Passengers";
-
-            pnlQtyBox.Controls.AddRange(new Control[] { nudAdults, nudChildren, lblTotalPaxBadge });
-            pnlLeftCol.Controls.Add(pnlQtyBox);
-
-            nudAdults.ValueChanged += (s, e) => OnPassengerQuantityChanged();
-            nudChildren.ValueChanged += (s, e) => OnPassengerQuantityChanged();
-
-            pnlPaxList.Location = new Point(16, 138);
-            pnlPaxList.Size = new Size(328, 490);
-            pnlPaxList.AutoScroll = true;
-            pnlPaxList.BackColor = Color.White;
-            pnlLeftCol.Controls.Add(pnlPaxList);
-
-            Panel pnlSeatCard = MakeCard(0, 0, 410, 645, "4. Seat Selection");
-            lblSeatChosen.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            lblSeatChosen.ForeColor = UiKit.Gold;
-            lblSeatChosen.AutoSize = true;
-            lblSeatChosen.Location = new Point(16, 40);
-            lblSeatChosen.Text = "Select seats for your passengers";
-            pnlSeatCard.Controls.Add(lblSeatChosen);
-
-            pnlSeats.Location = new Point(14, 66);
-            pnlSeats.Size = new Size(382, 535);
-            pnlSeats.AutoScroll = true;
-            pnlSeats.BackColor = Color.White;
-            pnlSeats.MouseEnter += (s, e) => pnlSeats.Focus();
-            pnlSeatCard.Controls.Add(pnlSeats);
-
-            Label legend = UiKit.MakeLabel("Blue = Economy   Cream = VIP (6-Seat Suite)   Gold = Selected   Gray = Taken", 7.8F, FontStyle.Regular, UiKit.TextMuted, 14, 613);
-            pnlSeatCard.Controls.Add(legend);
-
-            Panel pnlPay = MakeCard(0, 0, 310, 645, "5. Consolidated Payment");
-            int fy = 44;
-            AddFareRow(pnlPay, "Base fare", lblBase, ref fy);
-            AddFareRow(pnlPay, "Child discount (20%)", lblChildDisc, ref fy);
-            AddFareRow(pnlPay, "Taxes (12%)", lblTaxes, ref fy);
-            AddFareRow(pnlPay, "Service fees", lblFees, ref fy);
-            AddFareRow(pnlPay, "Promo discount", lblPromoDisc, ref fy);
-
-            Panel line = new Panel { Location = new Point(16, fy), Size = new Size(276, 1), BackColor = UiKit.Border };
-            pnlPay.Controls.Add(line);
-            fy += 10;
-
-            AddFareRow(pnlPay, "TOTAL GROUP FARE", lblTotal, ref fy);
-            lblTotal.Font = new Font("Segoe UI", 12F, FontStyle.Bold);
-            lblTotal.ForeColor = UiKit.Navy;
-
-            fy += 10;
-            pnlPay.Controls.Add(UiKit.MakeLabel("Promo code (try AERO10)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 16, fy));
-            txtPromo.Location = new Point(16, fy + 20);
-            txtPromo.Width = 276;
-            UiKit.StyleInput(txtPromo);
-            txtPromo.TextChanged += (s, e) => UpdateFare();
-            pnlPay.Controls.Add(txtPromo);
-            fy += 58;
-
-            pnlPay.Controls.Add(UiKit.MakeLabel("Payment method (One payment)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 16, fy));
-            cboMethod.Location = new Point(16, fy + 20);
-            cboMethod.Width = 276;
-            cboMethod.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboMethod.Items.AddRange(new object[] { "GCash", "Maya", "Credit / Debit Card", "Online Banking" });
-            cboMethod.SelectedIndex = 0;
-            UiKit.StyleInput(cboMethod);
-            pnlPay.Controls.Add(cboMethod);
-            fy += 58;
-
-            pnlPay.Controls.Add(UiKit.MakeLabel("Account / Reference number", 8.5F, FontStyle.Bold, UiKit.TextMuted, 16, fy));
-            txtReference.Location = new Point(16, fy + 20);
-            txtReference.Width = 276;
-            UiKit.StyleInput(txtReference);
-            pnlPay.Controls.Add(txtReference);
-            fy += 66;
-
-            Button btnPay = UiKit.MakeButton("Pay & Generate Tickets", 16, fy, 276, 46, true);
-            btnPay.Click += (s, e) => ConfirmPayment();
-            Button btnCancel = UiKit.MakeButton("Reset Form", 16, fy + 56, 276, 38, false);
-            btnCancel.Click += (s, e) => CancelReservation();
-            pnlPay.Controls.Add(btnPay);
-            pnlPay.Controls.Add(btnCancel);
-
-            TableLayoutPanel layout = new TableLayoutPanel
-            {
-                ColumnCount = 3,
-                RowCount = 1,
-                Location = new Point(20, 78),
-                BackColor = UiKit.Bg
-            };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38F));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-
-            Panel[] cards = { pnlLeftCol, pnlSeatCard, pnlPay };
-            for (int i = 0; i < cards.Length; i++)
-            {
-                cards[i].Dock = DockStyle.Fill;
-                cards[i].Margin = new Padding(0, 0, i == cards.Length - 1 ? 0 : 14, 0);
-                layout.Controls.Add(cards[i], i, 0);
-            }
-
-            pnlContent.Controls.Add(layout);
-            pnlContent.AutoScrollMinSize = new Size(1060, 745);
-
-            Action fitLayout = () =>
-            {
-                int w = Math.Max(1020, pnlContent.ClientSize.Width - 40);
-                int h = Math.Max(645, pnlContent.ClientSize.Height - 96);
-                bannerCard.Width = w;
-                btnBrowseFlights.Left = bannerCard.Width - btnBrowseFlights.Width - 16;
-                cboFlightPicker.Width = Math.Max(300, btnBrowseFlights.Left - cboFlightPicker.Left - 14);
-                layout.Size = new Size(w, h);
-                pnlQtyBox.Width = pnlLeftCol.Width - 32;
-                lblTotalPaxBadge.Left = pnlQtyBox.Width - lblTotalPaxBadge.Width - 10;
-                pnlPaxList.Size = new Size(pnlLeftCol.Width - 32, pnlLeftCol.Height - 154);
-                pnlSeats.Size = new Size(pnlSeatCard.Width - 28, pnlSeatCard.Height - 116);
-                legend.Top = pnlSeatCard.Height - 30;
-                line.Width = pnlPay.Width - 32;
-                txtPromo.Width = pnlPay.Width - 32;
-                cboMethod.Width = pnlPay.Width - 32;
-                txtReference.Width = pnlPay.Width - 32;
-                btnPay.Width = pnlPay.Width - 32;
-                btnCancel.Width = pnlPay.Width - 32;
-            };
-            pnlContent.Resize += (s, e) => fitLayout();
-            pnlLeftCol.Resize += (s, e) => fitLayout();
-            pnlSeatCard.Resize += (s, e) => fitLayout();
-            pnlPay.Resize += (s, e) => fitLayout();
-            fitLayout();
-        }
-
-        private Panel MakeCard(int x, int y, int w, int h, string title)
-        {
-            Panel p = new Panel { Location = new Point(x, y), Size = new Size(w, h), BackColor = Color.White };
-            p.Paint += (s, e) =>
-            {
-                using (Pen pen = new Pen(UiKit.Border))
-                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
-            };
-            p.Controls.Add(UiKit.MakeLabel(title, 11F, FontStyle.Bold, UiKit.Navy, 16, 12));
-            return p;
-        }
-
-        private void AddFareRow(Panel parent, string label, Label value, ref int y)
-        {
-            parent.Controls.Add(UiKit.MakeLabel(label, 9F, FontStyle.Regular, UiKit.TextMuted, 16, y));
-            value.AutoSize = false;
-            value.TextAlign = ContentAlignment.TopRight;
-            value.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-            value.ForeColor = UiKit.TextDark;
-            value.Size = new Size(135, 22);
-            value.Location = new Point(155, y);
-            value.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            value.Text = "-";
-            parent.Controls.Add(value);
-            y += 28;
         }
 
         public void StartReservation(FlightInfo flight)
         {
             ReleaseSeats();
             current = flight;
-            isVipRoomMode = false;
-            selectedVipRoom = 0;
+            selectedReturnFlight = null;
 
-            RefreshFlightDropdown();
-
-            nudAdults.Value = 2;
-            nudChildren.Value = 3;
+            nudAdults.Value = 1;
+            nudChildren.Value = 0;
             txtPromo.Clear();
             txtReference.Clear();
+            txtProofPath.Clear();
+            LoadProofImage(null);
             cboMethod.SelectedIndex = 0;
 
+            PopulateStep1Flights(true);
             RebuildPassengerForms();
             BuildSeatMap();
-            UpdateFare();
+            GoToStep(1);
         }
 
         public void ReleaseSeats()
         {
             PassengerStore.UnlockSeats(selectedSeats);
             selectedSeats.Clear();
-            isVipRoomMode = false;
-            selectedVipRoom = 0;
         }
 
         private int TotalPassengers()
@@ -1250,29 +1890,27 @@ namespace AeroEase
         private void OnPassengerQuantityChanged()
         {
             int total = TotalPassengers();
-            if (total > 6)
+            if (total > PassengerStore.MaxPassengersPerBooking)
             {
-                MessageBox.Show("Maximum of 6 passengers per group booking (matching 1 full VIP room or up to 6 Economy seats).",
-                    "Passenger Limit", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowMaxPaxMessage();
                 if (nudChildren.Value > 0) nudChildren.Value--;
                 else if (nudAdults.Value > 1) nudAdults.Value--;
                 return;
             }
 
-            if (!isVipRoomMode && selectedSeats.Count > total)
+            if (nudChildren.Value > PassengerStore.MaxPassengersPerBooking - nudAdults.Value)
+                nudChildren.Value = PassengerStore.MaxPassengersPerBooking - nudAdults.Value;
+
+            while (selectedSeats.Count > total && selectedSeats.Count > 0)
             {
-                while (selectedSeats.Count > total)
-                {
-                    SeatInfo last = selectedSeats[selectedSeats.Count - 1];
-                    PassengerStore.UnlockSeat(last);
-                    selectedSeats.RemoveAt(selectedSeats.Count - 1);
-                }
+                SeatInfo last = selectedSeats[selectedSeats.Count - 1];
+                PassengerStore.UnlockSeat(last);
+                selectedSeats.RemoveAt(selectedSeats.Count - 1);
             }
 
-            RebuildPassengerForms();
+            lblTotalPaxBadge.Text = "Total Passengers: " + total + " / 15  (Maximum 15 passengers per reservation)";
             SyncPassengerSeatAssignments();
             RefreshSeatColors();
-            UpdateFare();
         }
 
         private void RebuildPassengerForms()
@@ -1280,7 +1918,6 @@ namespace AeroEase
             int adults = (int)nudAdults.Value;
             int children = (int)nudChildren.Value;
             int total = adults + children;
-            lblTotalPaxBadge.Text = total + (total == 1 ? "\r\nPassenger" : "\r\nPassengers");
 
             UserProfileInfo profile = PassengerStore.GetProfile(user);
             Dictionary<int, PassengerFormEntry> oldValues = paxEntries.ToDictionary(x => x.Index);
@@ -1289,13 +1926,15 @@ namespace AeroEase
             paxEntries.Clear();
 
             int y = 4;
+            int cardWidth = Math.Max(560, pnlPaxList.ClientSize.Width - 24);
+
             for (int i = 0; i < total; i++)
             {
-                string pType = i < adults ? "Adult" : "Child";
+                string pType = i < adults ? "Adult (12+)" : "Child (1-11)";
                 Panel card = new Panel
                 {
                     Location = new Point(2, y),
-                    Size = new Size(Math.Max(280, pnlPaxList.ClientSize.Width - 22), 188),
+                    Size = new Size(cardWidth, 232),
                     BackColor = Color.FromArgb(248, 250, 252)
                 };
                 card.Paint += (s, e) =>
@@ -1304,70 +1943,167 @@ namespace AeroEase
                         e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
                 };
 
-                Label lblHeader = UiKit.MakeLabel("Passenger " + (i + 1) + " (" + pType + ")", 9.5F, FontStyle.Bold, UiKit.Navy, 10, 8);
+                Label lblHeader = UiKit.MakeLabel("Passenger " + (i + 1) + "  •  " + pType, 9.5F, FontStyle.Bold, UiKit.Navy, 12, 8);
                 Label lblSeatTag = new Label
                 {
                     Text = "Seat: Unassigned",
                     Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
                     ForeColor = UiKit.Gold,
                     AutoSize = true,
-                    Location = new Point(195, 9)
+                    Location = new Point(cardWidth - 150, 9)
                 };
 
-                TextBox txtFirst = new TextBox { Location = new Point(10, 48), Width = 135 };
-                TextBox txtLast = new TextBox { Location = new Point(155, 48), Width = 135 };
+                TextBox txtFirst = new TextBox { Location = new Point(12, 48), Width = 175 };
+                TextBox txtMiddle = new TextBox { Location = new Point(197, 48), Width = 155 };
+                TextBox txtLast = new TextBox { Location = new Point(362, 48), Width = 185 };
+
                 DateTimePicker dtpDob = new DateTimePicker
                 {
-                    Location = new Point(10, 96),
-                    Width = 135,
+                    Location = new Point(12, 96),
+                    Width = 145,
                     Format = DateTimePickerFormat.Short,
                     MaxDate = DateTime.Today,
-                    Value = pType == "Adult" ? DateTime.Today.AddYears(-28) : DateTime.Today.AddYears(-7)
+                    Value = i < adults ? DateTime.Today.AddYears(-28) : DateTime.Today.AddYears(-7)
                 };
-                TextBox txtNat = new TextBox { Location = new Point(155, 96), Width = 135, Text = "Filipino" };
-                ComboBox cboDoc = new ComboBox
+
+                ComboBox cboGender = new ComboBox
                 {
-                    Location = new Point(10, 144),
+                    Location = new Point(167, 96),
                     Width = 135,
                     DropDownStyle = ComboBoxStyle.DropDownList
                 };
-                cboDoc.Items.AddRange(new object[] { "Passport", "National ID", "School ID / Birth Cert" });
-                cboDoc.SelectedIndex = pType == "Child" ? 2 : 0;
-                TextBox txtDoc = new TextBox { Location = new Point(155, 144), Width = 135 };
+                cboGender.Items.AddRange(new object[] { "Male", "Female", "Other" });
+                cboGender.SelectedIndex = 0;
 
-                UiKit.StyleInput(txtFirst);
-                UiKit.StyleInput(txtLast);
-                UiKit.StyleInput(dtpDob);
-                UiKit.StyleInput(txtNat);
-                UiKit.StyleInput(cboDoc);
-                UiKit.StyleInput(txtDoc);
+                TextBox txtNat = new TextBox { Location = new Point(312, 96), Width = 145, Text = "Filipino" };
+
+                ComboBox cboDoc = new ComboBox
+                {
+                    Location = new Point(12, 144),
+                    Width = 175,
+                    DropDownStyle = ComboBoxStyle.DropDownList
+                };
+                cboDoc.Items.AddRange(new object[] { "Passport", "National ID", "Driver's License", "School ID", "Birth Cert" });
+                cboDoc.SelectedIndex = i < adults ? 0 : 3;
+
+                TextBox txtDoc = new TextBox { Location = new Point(197, 144), Width = 185 };
+                Label lblDocFormat = UiKit.MakeLabel("", 8F, FontStyle.Regular, UiKit.TextMuted, 392, 148);
+                Action updateDocHint = () =>
+                {
+                    string selectedDoc = cboDoc.SelectedItem != null ? cboDoc.SelectedItem.ToString() : "Passport";
+                    string hint;
+                    PassengerStore.ValidateIdFormat(selectedDoc, "", out hint);
+                    lblDocFormat.Text = hint;
+                    txtDoc.Text = PassengerStore.FormatIdAutoDash(selectedDoc, txtDoc.Text);
+                };
+                cboDoc.SelectedIndexChanged += (s, e) => updateDocHint();
+                ApplyAutoDashToTextBox(txtDoc, () => cboDoc.SelectedItem != null ? cboDoc.SelectedItem.ToString() : "Passport");
+                updateDocHint();
+
+                CheckBox chkSenior = new CheckBox
+                {
+                    Text = "Senior Citizen ID",
+                    Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+                    ForeColor = UiKit.Navy,
+                    AutoSize = true,
+                    Location = new Point(12, 192)
+                };
+                TextBox txtSeniorId = new TextBox
+                {
+                    Location = new Point(136, 190),
+                    Width = 135,
+                    Enabled = false
+                };
+                ApplyAutoDashToTextBox(txtSeniorId, () => "Senior Citizen ID");
+
+                CheckBox chkPwd = new CheckBox
+                {
+                    Text = "PWD ID",
+                    Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+                    ForeColor = UiKit.Navy,
+                    AutoSize = true,
+                    Location = new Point(286, 192)
+                };
+                TextBox txtPwdId = new TextBox
+                {
+                    Location = new Point(368, 190),
+                    Width = 185,
+                    Enabled = false
+                };
+                ApplyAutoDashToTextBox(txtPwdId, () => "PWD ID");
+
+                chkSenior.CheckedChanged += (s, e) =>
+                {
+                    txtSeniorId.Enabled = chkSenior.Checked;
+                    if (chkSenior.Checked && chkPwd.Checked)
+                    {
+                        chkPwd.Checked = false;
+                        txtPwdId.Clear();
+                        txtPwdId.Enabled = false;
+                    }
+                    if (!chkSenior.Checked) txtSeniorId.Clear();
+                    else txtSeniorId.Focus();
+                };
+
+                chkPwd.CheckedChanged += (s, e) =>
+                {
+                    txtPwdId.Enabled = chkPwd.Checked;
+                    if (chkPwd.Checked && chkSenior.Checked)
+                    {
+                        chkSenior.Checked = false;
+                        txtSeniorId.Clear();
+                        txtSeniorId.Enabled = false;
+                    }
+                    if (!chkPwd.Checked) txtPwdId.Clear();
+                    else txtPwdId.Focus();
+                };
+
+                foreach (Control c in new Control[] { txtFirst, txtMiddle, txtLast, dtpDob, cboGender, txtNat, cboDoc, txtDoc, txtSeniorId, txtPwdId })
+                    UiKit.StyleInput(c);
 
                 PassengerFormEntry prev;
                 if (oldValues.TryGetValue(i, out prev))
                 {
                     txtFirst.Text = prev.FirstName.Text;
+                    txtMiddle.Text = prev.MiddleName.Text;
                     txtLast.Text = prev.LastName.Text;
                     txtNat.Text = prev.Nationality.Text;
+                    cboDoc.SelectedItem = prev.DocType.SelectedItem;
                     txtDoc.Text = prev.DocNumber.Text;
+                    chkSenior.Checked = prev.SeniorCitizen.Checked;
+                    txtSeniorId.Text = prev.SeniorId.Text;
+                    chkPwd.Checked = prev.Pwd.Checked;
+                    txtPwdId.Text = prev.PwdId.Text;
+                    updateDocHint();
                 }
                 else if (i == 0 && profile != null)
                 {
                     txtFirst.Text = profile.FirstName;
+                    txtMiddle.Text = profile.MiddleName;
                     txtLast.Text = profile.LastName;
                     txtNat.Text = profile.Nationality;
+                    if (cboDoc.Items.Contains(profile.DocumentType))
+                        cboDoc.SelectedItem = profile.DocumentType;
+                    else if (string.Equals(profile.DocumentType, "Birth Cert / School ID", StringComparison.OrdinalIgnoreCase))
+                        cboDoc.SelectedItem = "School ID";
+                    if (cboDoc.SelectedIndex < 0) cboDoc.SelectedIndex = 0;
                     txtDoc.Text = profile.DocumentNumber;
                     if (profile.DateOfBirth <= DateTime.Today) dtpDob.Value = profile.DateOfBirth;
+                    updateDocHint();
                 }
 
                 card.Controls.AddRange(new Control[]
                 {
                     lblHeader, lblSeatTag,
-                    UiKit.MakeLabel("First Name", 8F, FontStyle.Bold, UiKit.TextMuted, 10, 31), txtFirst,
-                    UiKit.MakeLabel("Last Name", 8F, FontStyle.Bold, UiKit.TextMuted, 155, 31), txtLast,
-                    UiKit.MakeLabel("Date of Birth", 8F, FontStyle.Bold, UiKit.TextMuted, 10, 79), dtpDob,
-                    UiKit.MakeLabel("Nationality", 8F, FontStyle.Bold, UiKit.TextMuted, 155, 79), txtNat,
-                    UiKit.MakeLabel("ID Type", 8F, FontStyle.Bold, UiKit.TextMuted, 10, 127), cboDoc,
-                    UiKit.MakeLabel("ID Number", 8F, FontStyle.Bold, UiKit.TextMuted, 155, 127), txtDoc
+                    UiKit.MakeLabel("First Name *", 8F, FontStyle.Bold, UiKit.TextMuted, 12, 31), txtFirst,
+                    UiKit.MakeLabel("Middle Name", 8F, FontStyle.Bold, UiKit.TextMuted, 197, 31), txtMiddle,
+                    UiKit.MakeLabel("Last Name *", 8F, FontStyle.Bold, UiKit.TextMuted, 362, 31), txtLast,
+                    UiKit.MakeLabel("Date of Birth *", 8F, FontStyle.Bold, UiKit.TextMuted, 12, 79), dtpDob,
+                    UiKit.MakeLabel("Gender", 8F, FontStyle.Bold, UiKit.TextMuted, 167, 79), cboGender,
+                    UiKit.MakeLabel("Nationality *", 8F, FontStyle.Bold, UiKit.TextMuted, 312, 79), txtNat,
+                    UiKit.MakeLabel("ID Type *", 8F, FontStyle.Bold, UiKit.TextMuted, 12, 127), cboDoc,
+                    UiKit.MakeLabel("ID Number *", 8F, FontStyle.Bold, UiKit.TextMuted, 197, 127), txtDoc, lblDocFormat,
+                    chkSenior, txtSeniorId, chkPwd, txtPwdId
                 });
 
                 pnlPaxList.Controls.Add(card);
@@ -1376,15 +2112,21 @@ namespace AeroEase
                     Index = i,
                     Type = pType,
                     FirstName = txtFirst,
+                    MiddleName = txtMiddle,
                     LastName = txtLast,
                     Dob = dtpDob,
+                    Gender = cboGender,
                     Nationality = txtNat,
                     DocType = cboDoc,
                     DocNumber = txtDoc,
+                    SeniorCitizen = chkSenior,
+                    SeniorId = txtSeniorId,
+                    Pwd = chkPwd,
+                    PwdId = txtPwdId,
                     SeatTag = lblSeatTag
                 });
 
-                y += 196;
+                y += 242;
             }
 
             pnlPaxList.ResumeLayout(true);
@@ -1402,98 +2144,244 @@ namespace AeroEase
             }
         }
 
+        private int SeatX(int baseSeatX, int col)
+        {
+            int aisleGap = col >= 3 ? 44 : 0;
+            return baseSeatX + col * 62 + aisleGap;
+        }
+
         private void BuildSeatMap()
         {
-            if (current == null) return;
+            if (current == null || current.Seats == null) return;
             pnlSeats.SuspendLayout();
             pnlSeats.Controls.Clear();
             seatButtons.Clear();
 
-            int y = 6;
-            pnlSeats.Controls.Add(UiKit.MakeLabel("VIP SUITES  -  Fixed 6-Seat Private Room (Click any VIP seat to book the 6-seat room)", 8F, FontStyle.Bold, UiKit.Gold, 6, y));
-            y += 24;
+            int fuselageW = 442;
+            int fuselageX = Math.Max(20, (pnlSeats.ClientSize.Width - fuselageW) / 2);
+            int baseSeatX = fuselageX + 16;
+            int sectionW = fuselageW - 32;
+            int y = 20;
 
-            for (int room = 1; room <= PassengerStore.VipRooms; room++)
+            string[] colLetters = { "A", "B", "C", "D", "E", "F" };
+            for (int c = 0; c < 6; c++)
             {
-                int rc = (room - 1) % 2;
-                int rr = (room - 1) / 2;
-                Panel roomPanel = new Panel
+                pnlSeats.Controls.Add(new Label
                 {
-                    Location = new Point(6 + rc * 182, y + rr * 142),
-                    Size = new Size(174, 134),
-                    BackColor = Color.FromArgb(255, 251, 235)
-                };
-                roomPanel.Paint += (s, e) =>
-                {
-                    using (Pen pen = new Pen(UiKit.Gold, 1.5F))
-                        e.Graphics.DrawRectangle(pen, 0, 0, roomPanel.Width - 1, roomPanel.Height - 1);
-                };
-                roomPanel.MouseEnter += (s, e) => pnlSeats.Focus();
-                roomPanel.Controls.Add(UiKit.MakeLabel("VIP Room " + room + " (6 Seats)", 8.5F, FontStyle.Bold, UiKit.Navy, 8, 6));
+                    Text = colLetters[c],
+                    Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+                    ForeColor = UiKit.TextMuted,
+                    AutoSize = false,
+                    Size = new Size(54, 20),
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Location = new Point(SeatX(baseSeatX, c), y)
+                });
+            }
 
-                foreach (SeatInfo seat in current.Seats)
+            pnlSeats.Controls.Add(new Label
+            {
+                Text = "AISLE",
+                Font = new Font("Segoe UI", 7.2F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(148, 163, 184),
+                AutoSize = false,
+                Size = new Size(44, 20),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(baseSeatX + 3 * 62, y)
+            });
+
+            y += 28;
+
+            List<SeatInfo> vipLeftSeats = current.Seats
+                .Where(s => s.Row >= 1 && s.Row <= 2 && s.Col >= 0 && s.Col <= 2)
+                .OrderBy(s => s.Row)
+                .ThenBy(s => s.Col)
+                .ToList();
+
+            List<SeatInfo> vipRightSeats = current.Seats
+                .Where(s => s.Row >= 1 && s.Row <= 2 && s.Col >= 3 && s.Col <= 5)
+                .OrderBy(s => s.Row)
+                .ThenBy(s => s.Col)
+                .ToList();
+
+            int vipBoxW = 3 * 62 + 10;
+            int vipBoxH = 100;
+            int leftBoxX = SeatX(baseSeatX, 0) - 9;
+            int rightBoxX = SeatX(baseSeatX, 3) - 9;
+
+            pnlSeats.Controls.Add(BuildPassengerVipBox("VIP SEAT #1 (6 SEATS)", vipLeftSeats, leftBoxX, y, vipBoxW, vipBoxH, 0));
+            pnlSeats.Controls.Add(BuildPassengerVipBox("VIP SEAT #2 (6 SEATS)", vipRightSeats, rightBoxX, y, vipBoxW, vipBoxH, 3));
+
+            y += vipBoxH + 18;
+
+            int maxRow = current.Seats.Count > 0 ? current.Seats.Max(s => s.Row) : PassengerStore.SeatRows;
+
+            for (int row = 3; row <= maxRow; row++)
+            {
+                List<SeatInfo> rowSeats = current.Seats
+                    .Where(s => s.Row == row && s.Col >= 0 && s.Col < 6)
+                    .OrderBy(s => s.Col)
+                    .ToList();
+
+                if (row == 3)
                 {
-                    if (seat.Room != room) continue;
-                    SeatButton sb = new SeatButton(seat) { Size = new Size(48, 42) };
-                    sb.Location = new Point(8 + (seat.Col % 3) * 54, 30 + (seat.Col / 3) * 48);
+                    AddPassengerSectionDivider(baseSeatX, y, sectionW,
+                        "PREFERRED  •  Rows 3–5  (+" + PassengerStore.Money(PassengerStore.PreferredSeatFee) + ")",
+                        UiKit.Navy);
+                    y += 28;
+                }
+                else if (row == 6)
+                {
+                    y += 8;
+                    AddPassengerSectionDivider(baseSeatX, y, sectionW,
+                        "STANDARD  •  Rows 6+  (Included)",
+                        UiKit.TextMuted);
+                    y += 28;
+                }
+
+                foreach (SeatInfo seat in rowSeats)
+                {
+                    SeatButton sb = new SeatButton(seat)
+                    {
+                        Size = new Size(54, 30),
+                        Location = new Point(SeatX(baseSeatX, seat.Col), y)
+                    };
                     sb.Click += SeatClicked;
                     sb.MouseEnter += (s, e) => pnlSeats.Focus();
                     seatButtons[seat] = sb;
-                    roomPanel.Controls.Add(sb);
-                }
-                pnlSeats.Controls.Add(roomPanel);
-            }
-
-            y += 2 * 142 + 10;
-            pnlSeats.Controls.Add(UiKit.MakeLabel("ECONOMY CABIN  -  Pick " + TotalPassengers() + " individual seat(s)", 8.5F, FontStyle.Bold, UiKit.Navy, 6, y));
-            y += 24;
-
-            string letters = "ABCDEFGH";
-            for (int c = 0; c < PassengerStore.EconomyColumns; c++)
-            {
-                Label h = new Label
-                {
-                    Text = letters[c].ToString(),
-                    AutoSize = false,
-                    Size = new Size(34, 18),
-                    TextAlign = ContentAlignment.MiddleCenter,
-                    Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-                    ForeColor = UiKit.TextMuted,
-                    Location = new Point(32 + c * 38 + (c >= 4 ? 18 : 0), y)
-                };
-                pnlSeats.Controls.Add(h);
-            }
-            y += 20;
-
-            foreach (SeatInfo seat in current.Seats)
-            {
-                if (seat.Room != 0) continue;
-                if (seat.Col == 0)
-                {
-                    Label rowLabel = new Label
-                    {
-                        Text = seat.Row.ToString(),
-                        AutoSize = false,
-                        Size = new Size(24, 32),
-                        TextAlign = ContentAlignment.MiddleCenter,
-                        Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-                        ForeColor = UiKit.TextMuted,
-                        Location = new Point(4, y + (seat.Row - 1) * 38)
-                    };
-                    pnlSeats.Controls.Add(rowLabel);
+                    pnlSeats.Controls.Add(sb);
                 }
 
-                SeatButton sb = new SeatButton(seat) { Size = new Size(34, 32) };
-                sb.Location = new Point(32 + seat.Col * 38 + (seat.Col >= 4 ? 18 : 0), y + (seat.Row - 1) * 38);
-                sb.Click += SeatClicked;
-                sb.MouseEnter += (s, e) => pnlSeats.Focus();
-                seatButtons[seat] = sb;
-                pnlSeats.Controls.Add(sb);
+                y += 38;
             }
+
+            Panel fuselage = new Panel
+            {
+                Location = new Point(fuselageX, 10),
+                Size = new Size(fuselageW, y + 10),
+                BackColor = Color.FromArgb(252, 253, 255)
+            };
+            fuselage.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(Color.FromArgb(226, 232, 240), 1.5F))
+                    e.Graphics.DrawRectangle(p, 0, 0, fuselage.Width - 1, fuselage.Height - 1);
+            };
+            pnlSeats.Controls.Add(fuselage);
+            fuselage.SendToBack();
 
             pnlSeats.ResumeLayout(true);
             pnlSeats.AutoScrollPosition = new Point(0, 0);
             RefreshSeatColors();
+        }
+
+        private void AddPassengerSectionDivider(int x, int y, int width, string text, Color color)
+        {
+            Panel strip = new Panel
+            {
+                Location = new Point(x, y),
+                Size = new Size(width, 22),
+                BackColor = Color.FromArgb(241, 245, 249)
+            };
+            strip.Controls.Add(UiKit.MakeLabel(text, 8F, FontStyle.Bold, color, 8, 3));
+            pnlSeats.Controls.Add(strip);
+        }
+
+        private Panel BuildPassengerVipBox(string title, List<SeatInfo> seats, int x, int y, int w, int h, int colOffset)
+        {
+            bool anyTaken = seats.Any(s =>
+                s.SeatStatus == "Booked" ||
+                (s.SeatStatus == "Locked" && s.LockedBy != user && s.LockedUntil.HasValue && s.LockedUntil.Value > DateTime.Now));
+            bool allSelected = seats.Count > 0 && seats.All(s => selectedSeats.Contains(s));
+
+            Panel vipBox = new Panel
+            {
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                Cursor = anyTaken ? Cursors.Default : Cursors.Hand,
+                BackColor = anyTaken ? Color.FromArgb(241, 245, 249) : (allSelected ? Color.FromArgb(254, 249, 195) : Color.FromArgb(255, 251, 235))
+            };
+            vipBox.Paint += (s, e) =>
+            {
+                Color border = anyTaken ? Color.FromArgb(148, 163, 184) : Color.FromArgb(217, 119, 6);
+                using (Pen borderPen = new Pen(border, 2F))
+                    e.Graphics.DrawRectangle(borderPen, 0, 0, vipBox.Width - 1, vipBox.Height - 1);
+            };
+
+            string statusTag = anyTaken ? " • TAKEN" : (allSelected ? " • YOURS (6)" : " • CLICK FOR 6");
+            Label lblVipTitle = UiKit.MakeLabel(
+                title + statusTag,
+                7.6F, FontStyle.Bold,
+                anyTaken ? Color.FromArgb(71, 85, 105) : Color.FromArgb(146, 64, 14),
+                9, 5);
+            lblVipTitle.Cursor = vipBox.Cursor;
+
+            Action toggleVipBlock = () =>
+            {
+                if (seats.Count > 0)
+                    ToggleVipBlockSelection(seats[0]);
+            };
+            vipBox.Click += (s, e) => toggleVipBlock();
+            lblVipTitle.Click += (s, e) => toggleVipBlock();
+            vipBox.Controls.Add(lblVipTitle);
+
+            foreach (SeatInfo seat in seats)
+            {
+                int localCol = seat.Col - colOffset;
+                int rowY = 26 + (seat.Row - 1) * 36;
+                SeatButton sb = new SeatButton(seat)
+                {
+                    Size = new Size(54, 30),
+                    Location = new Point(9 + localCol * 62, rowY)
+                };
+                sb.Click += SeatClicked;
+                sb.MouseEnter += (s, e) => pnlSeats.Focus();
+                seatButtons[seat] = sb;
+                vipBox.Controls.Add(sb);
+            }
+
+            return vipBox;
+        }
+
+        private void ToggleVipBlockSelection(SeatInfo triggerSeat)
+        {
+            if (current == null || triggerSeat == null) return;
+
+            bool isLeftSide = triggerSeat.Col <= 2;
+            List<SeatInfo> vipBlock = current.Seats
+                .Where(s => s.Row >= 1 && s.Row <= 2 && (isLeftSide ? s.Col <= 2 : s.Col >= 3))
+                .OrderBy(s => s.Row)
+                .ThenBy(s => s.Col)
+                .ToList();
+
+            bool blockSelected = vipBlock.Count > 0 && vipBlock.All(s => selectedSeats.Contains(s));
+
+            if (blockSelected)
+            {
+                foreach (SeatInfo s in vipBlock)
+                {
+                    PassengerStore.UnlockSeat(s);
+                    selectedSeats.Remove(s);
+                }
+            }
+            else
+            {
+                foreach (SeatInfo s in vipBlock)
+                {
+                    bool lockedByOther = s.SeatStatus == "Locked" && s.LockedBy != user &&
+                                         s.LockedUntil.HasValue && s.LockedUntil.Value > DateTime.Now;
+                    if (s.SeatStatus == "Booked" || lockedByOther || !PassengerStore.TryLockSeat(s, user))
+                    {
+                        MessageBox.Show("One or more seats in this 6-seat VIP block are already taken.",
+                            "VIP Block Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        BuildSeatMap();
+                        return;
+                    }
+                    if (!selectedSeats.Contains(s))
+                        selectedSeats.Add(s);
+                }
+            }
+
+            SyncPassengerSeatAssignments();
+            BuildSeatMap();
         }
 
         private void RefreshSeatColors()
@@ -1514,152 +2402,169 @@ namespace AeroEase
             }
 
             int needed = TotalPassengers();
-            if (isVipRoomMode)
-            {
-                lblSeatChosen.Text = "VIP Room " + selectedVipRoom + " Locked (Full 6-Seat Private Suite for " + needed + " passenger/s)";
-            }
-            else
-            {
-                string chosenList = selectedSeats.Count == 0
-                    ? "None"
-                    : string.Join(", ", selectedSeats.Select(s => s.SeatNumber).ToArray());
-                lblSeatChosen.Text = "Economy Seats: " + selectedSeats.Count + " / " + needed + " selected (" + chosenList + ")";
-            }
+            string chosenList = selectedSeats.Count == 0
+                ? "None"
+                : string.Join(", ", selectedSeats.Select(s => s.SeatNumber + (s.ExtraFee > 0 ? " (+" + PassengerStore.Money(s.ExtraFee) + ")" : "")).ToArray());
+            lblSeatChosen.Text = "Seats Selected: " + selectedSeats.Count + " (Min " + needed + " pax)  •  " + chosenList;
         }
 
         private void SeatClicked(object sender, EventArgs e)
         {
             SeatButton clicked = (SeatButton)sender;
-            if (clicked.Taken) return;
+            if (clicked.Taken || current == null) return;
             SeatInfo seat = clicked.Seat;
+
+            if (seat.Row <= 2)
+            {
+                ToggleVipBlockSelection(seat);
+                return;
+            }
+
             int needed = TotalPassengers();
 
-            if (seat.SeatClass == "VIP")
+            if (selectedSeats.Contains(seat))
             {
-                if (isVipRoomMode && selectedVipRoom == seat.Room)
-                {
-                    ReleaseSeats();
-                }
-                else
-                {
-                    ReleaseSeats();
-                    List<SeatInfo> roomSeats;
-                    if (!PassengerStore.TryLockVipRoom(current, seat.Room, user, out roomSeats))
-                    {
-                        MessageBox.Show("VIP Room " + seat.Room + " is no longer completely available.",
-                            "VIP Room Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        RefreshSeatColors();
-                        return;
-                    }
-                    isVipRoomMode = true;
-                    selectedVipRoom = seat.Room;
-                    selectedSeats.AddRange(roomSeats);
-                }
+                PassengerStore.UnlockSeat(seat);
+                selectedSeats.Remove(seat);
             }
             else
             {
-                if (isVipRoomMode)
+                if (selectedSeats.Count >= needed)
                 {
-                    ReleaseSeats();
+                    MessageBox.Show("You have already selected " + needed + " seat(s). Unselect one first to change.",
+                        "Seat Limit Reached", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
                 }
-
-                if (selectedSeats.Contains(seat))
+                if (!PassengerStore.TryLockSeat(seat, user))
                 {
-                    PassengerStore.UnlockSeat(seat);
-                    selectedSeats.Remove(seat);
+                    MessageBox.Show("Seat is no longer available.", "Seat Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    RefreshSeatColors();
+                    return;
                 }
-                else
-                {
-                    if (selectedSeats.Count >= needed)
-                    {
-                        MessageBox.Show("You already selected " + needed + " seat(s) matching your passenger count. Deselect a seat first if you want to change it.",
-                            "Seat Count Reached", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        return;
-                    }
-                    if (!PassengerStore.TryLockSeat(seat, user))
-                    {
-                        MessageBox.Show("Sorry, that seat is no longer available.",
-                            "Seat Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        RefreshSeatColors();
-                        return;
-                    }
-                    selectedSeats.Add(seat);
-                }
+                selectedSeats.Add(seat);
             }
 
             SyncPassengerSeatAssignments();
             RefreshSeatColors();
-            UpdateFare();
         }
 
-        private void UpdateFare()
+        private List<PassengerInfo> BuildPassengerListFromForm()
         {
-            if (current == null || selectedSeats.Count == 0)
+            List<PassengerInfo> list = new List<PassengerInfo>();
+            for (int i = 0; i < paxEntries.Count; i++)
             {
-                lblBase.Text = lblChildDisc.Text = lblTaxes.Text = lblFees.Text = lblPromoDisc.Text = lblTotal.Text = "-";
-                return;
+                PassengerFormEntry entry = paxEntries[i];
+                list.Add(new PassengerInfo
+                {
+                    PassengerType = PassengerStore.ClassifyPassengerAge(entry.Dob.Value.Date),
+                    FirstName = entry.FirstName.Text.Trim(),
+                    MiddleName = entry.MiddleName.Text.Trim(),
+                    LastName = entry.LastName.Text.Trim(),
+                    DateOfBirth = entry.Dob.Value.Date,
+                    Gender = entry.Gender.SelectedItem != null ? entry.Gender.SelectedItem.ToString() : "Other",
+                    Nationality = entry.Nationality.Text.Trim(),
+                    DocumentType = entry.DocType.SelectedItem != null ? entry.DocType.SelectedItem.ToString() : "Passport",
+                    DocumentNumber = PassengerStore.FormatIdAutoDash(
+                        entry.DocType.SelectedItem != null ? entry.DocType.SelectedItem.ToString() : "Passport",
+                        entry.DocNumber.Text).Trim().ToUpperInvariant(),
+                    IsSeniorCitizen = entry.SeniorCitizen.Checked,
+                    SeniorIdNumber = PassengerStore.FormatIdAutoDash("Senior Citizen ID", entry.SeniorId.Text).Trim().ToUpperInvariant(),
+                    IsPwd = entry.Pwd.Checked,
+                    PwdIdNumber = PassengerStore.FormatIdAutoDash("PWD ID", entry.PwdId.Text).Trim().ToUpperInvariant(),
+                    AssignedSeat = i < selectedSeats.Count ? selectedSeats[i] : null
+                });
             }
+            return list;
+        }
 
-            FareBreakdown f = PassengerStore.CalculateGroupFare(
-                current, isVipRoomMode, (int)nudAdults.Value, (int)nudChildren.Value, txtPromo.Text);
+        private FareBreakdown GetCurrentFare()
+        {
+            List<PassengerInfo> pax = BuildPassengerListFromForm();
+            return PassengerStore.CalculateDetailedFare(
+                current, selectedReturnFlight, selectedSeats, pax, txtPromo.Text);
+        }
 
-            lblBase.Text = PassengerStore.Money(f.BaseAmount);
-            lblChildDisc.Text = f.ChildDiscount > 0 ? "-" + PassengerStore.Money(f.ChildDiscount) : PassengerStore.Money(0);
-            lblTaxes.Text = PassengerStore.Money(f.Taxes);
-            lblFees.Text = PassengerStore.Money(f.Fees);
-            lblPromoDisc.Text = f.PromoDiscount > 0 ? "-" + PassengerStore.Money(f.PromoDiscount) : PassengerStore.Money(0);
-            lblTotal.Text = PassengerStore.Money(f.Total);
+        private void RefreshBookingSummary()
+        {
+            if (current == null) return;
+            List<PassengerInfo> pax = BuildPassengerListFromForm();
+            FareBreakdown fare = PassengerStore.CalculateDetailedFare(
+                current, selectedReturnFlight, selectedSeats, pax, txtPromo.Text);
+
+            bool promoApplied = string.Equals((txtPromo.Text ?? "").Trim(), PassengerStore.PromoCode, StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(txtPromo.Text))
+                lblPromoStatus.Text = "";
+            else if (promoApplied)
+                lblPromoStatus.Text = "✓ HELLOWORLD applied (10% discount)";
+            else
+                lblPromoStatus.Text = "Invalid promo code";
+
+            string paxLines = string.Join("\r\n", pax.Select((p, idx) =>
+                "  " + (idx + 1) + ". " + p.FullName + " [" + p.PassengerType + "] — Seat: " +
+                (p.AssignedSeat != null ? p.AssignedSeat.SeatNumber + " (" + p.AssignedSeat.SeatClass + ")" : "None") +
+                " — " + p.AppliedDiscountLabel).ToArray());
+
+            string reservedAll = selectedSeats.Count > 0
+                ? string.Join(", ", selectedSeats.Select(s => s.SeatNumber).ToArray())
+                : "None";
+
+            lblSummaryText.Text =
+                "FLIGHT: " + current.FlightNumber + " (" + current.Airline + ")  |  " + current.Origin.City + " → " + current.Destination.City +
+                "  |  " + current.Departure.ToString("MMM dd, yyyy hh:mm tt") +
+                "\r\nRESERVED SEATS (" + selectedSeats.Count + "): " + reservedAll +
+                "\r\n\r\nPASSENGERS:\r\n" + paxLines +
+                "\r\n\r\nFARE SUMMARY:\r\n" +
+                "  Base Fare:             " + PassengerStore.Money(fare.BaseAmount) + "\r\n" +
+                "  Seat Fees:             " + PassengerStore.Money(fare.SeatUpgradeFees) + "\r\n" +
+                "  Child Discount:        -" + PassengerStore.Money(fare.ChildDiscount) + "\r\n" +
+                "  Senior Discount:       -" + PassengerStore.Money(fare.SeniorDiscount) + "\r\n" +
+                "  PWD Discount:          -" + PassengerStore.Money(fare.PwdDiscount) + "\r\n" +
+                "  Promo Discount:        -" + PassengerStore.Money(fare.PromoDiscount) + "\r\n" +
+                "  Taxes & Service Fees:  " + PassengerStore.Money(fare.Taxes + fare.Fees) + "\r\n" +
+                "  TOTAL PAYABLE:         " + PassengerStore.Money(fare.Total);
         }
 
         private void ConfirmPayment()
         {
-            string error = ValidateInputs();
-            if (error != null)
+            for (int s = 1; s <= 4; s++)
             {
-                MessageBox.Show(error, "Incomplete Booking Details", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            FareBreakdown fare = PassengerStore.CalculateGroupFare(
-                current, isVipRoomMode, (int)nudAdults.Value, (int)nudChildren.Value, txtPromo.Text);
-            string method = cboMethod.SelectedItem.ToString();
-            string reference = txtReference.Text.Trim();
-
-            string message;
-            if (!PassengerStore.ProcessPayment(method, reference, fare.Total, out message))
-            {
-                DialogResult r = MessageBox.Show(message + "\r\n\r\nRetry payment, or cancel the reservation?",
-                    "Payment Failed", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning);
-                if (r == DialogResult.Cancel) CancelReservation();
-                return;
-            }
-
-            List<PassengerInfo> passengers = new List<PassengerInfo>();
-            for (int i = 0; i < paxEntries.Count; i++)
-            {
-                PassengerFormEntry entry = paxEntries[i];
-                passengers.Add(new PassengerInfo
+                string stepErr = ValidateCurrentStep(s);
+                if (stepErr != null)
                 {
-                    PassengerType = entry.Type,
-                    FirstName = entry.FirstName.Text.Trim(),
-                    LastName = entry.LastName.Text.Trim(),
-                    DateOfBirth = entry.Dob.Value.Date,
-                    Nationality = entry.Nationality.Text.Trim(),
-                    DocumentType = entry.DocType.SelectedItem.ToString(),
-                    DocumentNumber = entry.DocNumber.Text.Trim(),
-                    AssignedSeat = selectedSeats[i]
-                });
+                    MessageBox.Show(stepErr, "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    GoToStep(s);
+                    return;
+                }
             }
 
-            BookingInfo booking = PassengerStore.CompleteGroupBooking(
-                user, current, isVipRoomMode, selectedVipRoom, selectedSeats, passengers, fare, method, reference);
+            if (!Regex.IsMatch(txtReference.Text.Trim(), @"^\d{9}$"))
+            {
+                MessageBox.Show("Enter 9 digits only after +639 (example: 171234567).", "Reference Number Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            List<PassengerInfo> passengers = BuildPassengerListFromForm();
+            FareBreakdown fare = PassengerStore.CalculateDetailedFare(
+                current, selectedReturnFlight, selectedSeats, passengers, txtPromo.Text);
+
+            string method = cboMethod.SelectedItem.ToString();
+            string reference = "+639" + txtReference.Text.Trim();
+            string proof = txtProofPath.Text.Trim();
+
+            string msg;
+            if (!PassengerStore.ProcessPayment(method, reference, fare.Total, out msg))
+            {
+                MessageBox.Show(msg, "Payment Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            BookingInfo booking = PassengerStore.SubmitReservationPendingApproval(
+                user, current, selectedReturnFlight, selectedSeats, passengers, fare, method, reference, proof);
 
             selectedSeats.Clear();
-            isVipRoomMode = false;
-            selectedVipRoom = 0;
 
-            using (BookingConfirmationForm confirm = new BookingConfirmationForm(booking))
-                confirm.ShowDialog(this);
+            using (BookingConfirmationForm dlg = new BookingConfirmationForm(booking))
+                dlg.ShowDialog(this);
 
             if (current != null) StartReservation(current);
             if (BookingCompleted != null) BookingCompleted(booking);
@@ -1669,32 +2574,6 @@ namespace AeroEase
         {
             if (current != null) StartReservation(current);
             if (ReservationCancelled != null) ReservationCancelled();
-        }
-
-        private string ValidateInputs()
-        {
-            if (current == null) return "Please select a flight first.";
-            int needed = TotalPassengers();
-            if (selectedSeats.Count == 0)
-                return "Please select seats in Step 4 first.";
-
-            if (!isVipRoomMode && selectedSeats.Count != needed)
-                return "Please select " + needed + " individual Economy seats matching your passenger count (" + selectedSeats.Count + " selected).";
-
-            for (int i = 0; i < paxEntries.Count; i++)
-            {
-                PassengerFormEntry p = paxEntries[i];
-                string label = "Passenger " + (i + 1) + " (" + p.Type + ")";
-                if (p.FirstName.Text.Trim().Length == 0) return "Enter the first name for " + label + ".";
-                if (p.LastName.Text.Trim().Length == 0) return "Enter the last name for " + label + ".";
-                if (p.Nationality.Text.Trim().Length == 0) return "Enter the nationality for " + label + ".";
-                if (p.DocNumber.Text.Trim().Length < 4) return "Enter a valid ID/document number for " + label + ".";
-            }
-
-            if (txtReference.Text.Trim().Length < 4)
-                return "Enter your payment reference or account number.";
-
-            return null;
         }
     }
 
@@ -1709,7 +2588,7 @@ namespace AeroEase
         {
             Seat = seat;
             Cursor = Cursors.Hand;
-            Font = new Font("Segoe UI", 7.8F, FontStyle.Bold);
+            Font = new Font("Segoe UI", 8.2F, FontStyle.Bold);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
@@ -1735,25 +2614,42 @@ namespace AeroEase
             g.Clear(Parent != null ? Parent.BackColor : Color.White);
 
             bool vip = Seat.SeatClass == "VIP";
+            bool pref = Seat.SeatClass == "Preferred";
+
             Color fill, border, text;
             if (Selected)
             {
-                fill = UiKit.GoldBright; border = UiKit.Gold; text = UiKit.Navy;
+                fill = UiKit.GoldBright;
+                border = UiKit.Gold;
+                text = UiKit.Navy;
             }
             else if (Taken)
             {
-                fill = Color.FromArgb(226, 232, 240); border = Color.FromArgb(203, 213, 225); text = Color.FromArgb(148, 163, 184);
+                fill = Color.FromArgb(226, 232, 240);
+                border = Color.FromArgb(203, 213, 225);
+                text = Color.FromArgb(148, 163, 184);
+            }
+            else if (vip)
+            {
+                fill = hover ? Color.FromArgb(253, 230, 138) : Color.FromArgb(254, 243, 199);
+                border = UiKit.Gold;
+                text = UiKit.Navy;
+            }
+            else if (pref)
+            {
+                fill = hover ? Color.FromArgb(191, 219, 254) : Color.FromArgb(239, 246, 255);
+                border = Color.FromArgb(96, 165, 250);
+                text = UiKit.Navy;
             }
             else
             {
-                fill = vip ? Color.FromArgb(254, 243, 199) : Color.FromArgb(239, 246, 255);
-                border = vip ? UiKit.Gold : Color.FromArgb(147, 197, 253);
+                fill = hover ? Color.FromArgb(241, 245, 249) : Color.White;
+                border = Color.FromArgb(148, 163, 184);
                 text = UiKit.TextDark;
-                if (hover) fill = vip ? Color.FromArgb(253, 230, 138) : Color.FromArgb(191, 219, 254);
             }
 
             Rectangle r = new Rectangle(1, 1, Width - 3, Height - 3);
-            int d = 10;
+            int d = 8;
             using (GraphicsPath path = new GraphicsPath())
             {
                 path.AddArc(r.X, r.Y, d, d, 180, 90);
@@ -1790,7 +2686,7 @@ namespace AeroEase
             Dock = DockStyle.Fill;
 
             Panel pnlTop = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = UiKit.Bg };
-            pnlTop.Controls.Add(UiKit.MakeLabel("Your Confirmed Reservations & Tickets", 11F, FontStyle.Bold, UiKit.Navy, 24, 18));
+            pnlTop.Controls.Add(UiKit.MakeLabel("My Bookings  •  Receipts & Tickets", 11F, FontStyle.Bold, UiKit.Navy, 24, 18));
             btnNewBooking = UiKit.MakeButton("+ Reserve New Flight", 0, 12, 195, 36, true);
             btnNewBooking.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnNewBooking.Click += (s, e) =>
@@ -1802,14 +2698,14 @@ namespace AeroEase
 
             UiKit.StyleGrid(dgv);
             dgv.Dock = DockStyle.Fill;
-            dgv.Columns.Add("pnr", "PNR");
+            dgv.Columns.Add("pnr", "Booking Ref (PNR)");
             dgv.Columns.Add("flight", "Flight");
             dgv.Columns.Add("route", "Route");
             dgv.Columns.Add("departure", "Departure");
             dgv.Columns.Add("pax", "Passengers");
-            dgv.Columns.Add("seats", "Seats");
             dgv.Columns.Add("total", "Total Paid");
-            dgv.Columns.Add("status", "Status");
+            dgv.Columns.Add("payStatus", "Payment Status");
+            dgv.Columns.Add("resStatus", "Reservation / Ticket");
             dgv.SelectionChanged += (s, e) => ShowDetails();
 
             Panel gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 0, 24, 0), BackColor = UiKit.Bg };
@@ -1821,21 +2717,28 @@ namespace AeroEase
                 using (Pen p = new Pen(UiKit.Border))
                     e.Graphics.DrawLine(p, 0, 0, pnlDetails.Width, 0);
             };
-            pnlDetails.Controls.Add(UiKit.MakeLabel("Group Booking Details, Individual Tickets & Consolidated Receipt", 11F, FontStyle.Bold, UiKit.Navy, 24, 12));
+            pnlDetails.Controls.Add(UiKit.MakeLabel("Booking Details, Receipt PDF & Ticket Button", 11F, FontStyle.Bold, UiKit.Navy, 24, 12));
             lblDetails.Font = new Font("Segoe UI", 9.5F);
             lblDetails.ForeColor = UiKit.TextMuted;
             lblDetails.Location = new Point(24, 40);
-            lblDetails.Size = new Size(710, 115);
-            lblDetails.Text = "No bookings yet. Click \"+ Reserve New Flight\" above or \"Reserve Flight\" on the left menu to book.";
+            lblDetails.Size = new Size(690, 115);
+            lblDetails.Text = "No bookings yet. Click \"+ Reserve New Flight\" to start a reservation.";
 
-            btnTicket = UiKit.MakeButton("Print All Tickets", 0, 38, 185, 42, true);
-            btnReceipt = UiKit.MakeButton("Print Group Receipt", 0, 90, 185, 42, false);
-            btnTicket.Anchor = btnReceipt.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnTicket.Enabled = btnReceipt.Enabled = false;
-            btnTicket.Click += (s, e) => PrintSelected(true);
-            btnReceipt.Click += (s, e) => PrintSelected(false);
-            pnlDetails.Resize += (s, e) => btnTicket.Left = btnReceipt.Left = pnlDetails.Width - 185 - 24;
-            pnlDetails.Controls.AddRange(new Control[] { lblDetails, btnTicket, btnReceipt });
+            btnReceipt = UiKit.MakeButton("Open Receipt PDF", 0, 36, 215, 38, false);
+            btnTicket = UiKit.MakeButton("Ticket: Pending / Processing", 0, 82, 215, 38, true);
+
+            btnReceipt.Anchor = btnTicket.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnReceipt.Enabled = btnTicket.Enabled = false;
+
+            btnReceipt.Click += (s, e) => OpenReceiptPdf();
+            btnTicket.Click += (s, e) => OpenTicketPdfs();
+
+            pnlDetails.Resize += (s, e) =>
+            {
+                int rx = pnlDetails.Width - 215 - 24;
+                btnReceipt.Left = btnTicket.Left = rx;
+            };
+            pnlDetails.Controls.AddRange(new Control[] { lblDetails, btnReceipt, btnTicket });
 
             Controls.Add(gridHost);
             Controls.Add(pnlDetails);
@@ -1849,23 +2752,23 @@ namespace AeroEase
             dgv.Rows.Clear();
             foreach (BookingInfo b in PassengerStore.BookingsFor(user))
             {
-                string paxLabel = b.Passengers.Count + " Pax (" + b.AdultCount + "A, " + b.ChildCount + "C)";
+                string paxLabel = b.Passengers.Count + " Pax";
+                string statusText = b.ReservationStatus + " (" + b.TicketStatus + ")";
+
                 int idx = dgv.Rows.Add(
                     b.PnrCode,
                     b.Flight.FlightNumber,
                     b.Flight.Origin.City + " → " + b.Flight.Destination.City,
                     b.Flight.Departure.ToString("ddd, MMM d  h:mm tt"),
                     paxLabel,
-                    b.SeatSummary,
                     PassengerStore.Money(b.Fare.Total),
-                    b.ReservationStatus);
+                    b.PaymentStatus,
+                    statusText);
                 dgv.Rows[idx].Tag = b;
                 if (select != null && b == select) dgv.Rows[idx].Selected = true;
             }
 
             if (select == null) dgv.ClearSelection();
-            if (dgv.Rows.Count == 0)
-                lblDetails.Text = "No bookings yet. Click \"+ Reserve New Flight\" above or \"Reserve Flight\" on the left menu to book.";
             ShowDetails();
         }
 
@@ -1878,181 +2781,71 @@ namespace AeroEase
         private void ShowDetails()
         {
             BookingInfo b = Selected();
-            btnTicket.Enabled = btnReceipt.Enabled = b != null;
-            if (b == null) return;
+            if (b == null)
+            {
+                btnReceipt.Enabled = btnTicket.Enabled = false;
+                btnTicket.Text = "Ticket: Pending / Processing";
+                return;
+            }
 
-            string paxTickets = string.Join("   |   ", b.Passengers.Select(p => p.FullName + " [" + p.AssignedSeat.SeatNumber + " • " + p.TicketNumber + "]").ToArray());
+            btnReceipt.Enabled = !string.IsNullOrWhiteSpace(b.ReceiptPdfPath);
+
+            if (b.IsTicketReleased)
+            {
+                btnTicket.Enabled = true;
+                btnTicket.Text = "View Ticket PDF";
+            }
+            else if (string.Equals(b.ReservationStatus, "Rejected", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(b.ReservationStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                btnTicket.Enabled = false;
+                btnTicket.Text = "Ticket: Not Issued";
+            }
+            else
+            {
+                btnTicket.Enabled = false;
+                btnTicket.Text = "Ticket: Pending / Processing";
+            }
+
+            string paxSummary = string.Join(" | ", b.Passengers.Select(p =>
+                p.FullName + " (" + p.PassengerType + ")" + (b.IsTicketReleased && !string.IsNullOrWhiteSpace(p.TicketNumber) ? " [" + p.TicketNumber + "]" : "")).ToArray());
+
             lblDetails.Text =
-                "PNR: " + b.PnrCode + "     Receipt No: " + b.ReceiptNumber + "     Tickets Generated: " + b.Passengers.Count + " Individual E-Tickets\r\n" +
-                "Flight: " + b.Flight.FlightNumber + "  " + b.Flight.Origin.City + " → " + b.Flight.Destination.City + "   (" + b.Flight.Departure.ToString("ddd, MMM d yyyy h:mm tt") + ")\r\n" +
-                "Passengers: " + paxTickets + "\r\n" +
-                "Consolidated Payment: " + b.PaymentMethod + " (" + b.PaymentStatus + ")     Total Paid: " + PassengerStore.Money(b.Fare.Total);
+                "PNR: " + b.PnrCode + "   |   Receipt: " + b.ReceiptNumber + "   |   24h Review Target By: " + b.ReviewDeadline.ToString("MMM dd hh:mm tt") + "\r\n" +
+                "Reservation Status: " + b.ReservationStatus + "   |   Payment Status: " + b.PaymentStatus + "   |   Ticket Status: " + b.TicketStatus + "\r\n" +
+                "Passengers: " + paxSummary + "\r\n" +
+                (string.Equals(b.ReservationStatus, "Rejected", StringComparison.OrdinalIgnoreCase)
+                    ? "Rejection Reason: " + b.RejectionReason
+                    : (!b.IsTicketReleased ? "Ticket is Pending / Processing until admin confirms the reservation." : "Ticket is ready."));
         }
 
-        private void PrintSelected(bool tickets)
+        private void OpenReceiptPdf()
         {
             BookingInfo b = Selected();
             if (b == null) return;
-            ShowPrintPreview(this, b, tickets);
+            if (string.IsNullOrWhiteSpace(b.ReceiptPdfPath) || !File.Exists(b.ReceiptPdfPath))
+                b.ReceiptPdfPath = Receipt.GeneratePdf(b);
+
+            Passenger.OpenPdfFile(b.ReceiptPdfPath);
         }
 
-        public static void ShowPrintPreview(IWin32Window owner, BookingInfo b, bool tickets)
+        private void OpenTicketPdfs()
         {
-            int pageIndex = 0;
-            PrintDocument doc = new PrintDocument();
-            doc.DocumentName = (tickets ? "Tickets " : "Receipt ") + b.PnrCode;
-            doc.BeginPrint += (s, e) => pageIndex = 0;
-            doc.PrintPage += (s, e) =>
+            BookingInfo b = Selected();
+            if (b == null) return;
+            if (!b.IsTicketReleased)
             {
-                if (tickets)
-                {
-                    PassengerInfo pax = b.Passengers[pageIndex];
-                    DrawTicketPage(e.Graphics, e.MarginBounds, b, pax, pageIndex + 1, b.Passengers.Count);
-                    pageIndex++;
-                    e.HasMorePages = pageIndex < b.Passengers.Count;
-                }
-                else
-                {
-                    DrawReceiptPage(e.Graphics, e.MarginBounds, b);
-                    e.HasMorePages = false;
-                }
-            };
-
-            using (PrintPreviewDialog dlg = new PrintPreviewDialog())
-            {
-                dlg.Document = doc;
-                dlg.Width = 920;
-                dlg.Height = 740;
-                dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.ShowDialog(owner);
+                MessageBox.Show("Ticket is still Pending / Processing until admin confirms the reservation.",
+                    "Ticket Pending", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
-        }
 
-        private static string MaskedReference(string r)
-        {
-            if (string.IsNullOrEmpty(r) || r.Length <= 4) return r;
-            return new string('*', r.Length - 4) + r.Substring(r.Length - 4);
-        }
-
-        private static void DrawTicketPage(Graphics g, Rectangle area, BookingInfo b, PassengerInfo pax, int index, int totalCount)
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (Font title = new Font("Segoe UI", 22F, FontStyle.Bold))
-            using (Font sub = new Font("Segoe UI", 10F))
-            using (Font label = new Font("Segoe UI", 9F, FontStyle.Bold))
-            using (Font value = new Font("Segoe UI", 12F))
-            using (Font big = new Font("Segoe UI", 16F, FontStyle.Bold))
-            using (SolidBrush navy = new SolidBrush(UiKit.Navy))
-            using (SolidBrush gold = new SolidBrush(UiKit.GoldBright))
-            using (SolidBrush muted = new SolidBrush(UiKit.TextMuted))
-            using (SolidBrush dark = new SolidBrush(UiKit.TextDark))
-            using (Pen line = new Pen(UiKit.Border, 1.5F))
+            foreach (PassengerInfo p in b.Passengers)
             {
-                int x = area.Left, y = area.Top, w = area.Width;
-
-                g.FillRectangle(navy, x, y, w, 72);
-                g.DrawString("✈ AeroEase", title, Brushes.White, x + 16, y + 14);
-                g.DrawString("E-TICKET (" + index + " OF " + totalCount + ")", label, gold, x + w - 185, y + 26);
-                y += 92;
-
-                g.DrawString("BOOKING REFERENCE (PNR)", label, muted, x, y);
-                g.DrawString(b.PnrCode, big, dark, x, y + 18);
-                g.DrawString("INDIVIDUAL TICKET NO", label, muted, x + w / 2, y);
-                g.DrawString(pax.TicketNumber, value, dark, x + w / 2, y + 20);
-                y += 70;
-                g.DrawLine(line, x, y, x + w, y); y += 16;
-
-                g.DrawString(b.Flight.Origin.Code + "  →  " + b.Flight.Destination.Code, big, navy, x, y);
-                g.DrawString(b.Flight.Origin.City + " to " + b.Flight.Destination.City, sub, muted, x, y + 32);
-                y += 70;
-
-                DrawPair(g, label, value, muted, dark, x, y, "PASSENGER", pax.FullName + " (" + pax.PassengerType + ")");
-                DrawPair(g, label, value, muted, dark, x + w / 2, y, "FLIGHT", b.Flight.FlightNumber + "  (" + b.Flight.Aircraft + ")");
-                y += 60;
-                DrawPair(g, label, value, muted, dark, x, y, "DEPARTURE", b.Flight.Departure.ToString("ddd, MMM d yyyy  h:mm tt"));
-                DrawPair(g, label, value, muted, dark, x + w / 2, y, "ARRIVAL", b.Flight.Arrival.ToString("h:mm tt"));
-                y += 60;
-                string seatText = b.IsVipRoomBooking
-                    ? pax.AssignedSeat.SeatNumber + " (VIP Room " + b.VipRoomNumber + ")"
-                    : pax.AssignedSeat.SeatNumber + " (" + pax.AssignedSeat.SeatClass + ")";
-                DrawPair(g, label, value, muted, dark, x, y, "ASSIGNED SEAT", seatText);
-                DrawPair(g, label, value, muted, dark, x + w / 2, y, "TRAVEL DOCUMENT", pax.DocumentType + "  " + pax.DocumentNumber);
-                y += 60;
-                DrawPair(g, label, value, muted, dark, x, y, "STATUS", b.ReservationStatus);
-                DrawPair(g, label, value, muted, dark, x + w / 2, y, "BOOKED ON", b.BookingDate.ToString("MMM d yyyy h:mm tt"));
-                y += 80;
-
-                g.DrawString("Please arrive at the airport at least 2 hours before departure and present this individual ticket with valid ID.", sub, muted, x, y);
+                if (string.IsNullOrWhiteSpace(p.TicketPdfPath) || !File.Exists(p.TicketPdfPath))
+                    p.TicketPdfPath = Ticket.GeneratePdf(b, p);
+                Passenger.OpenPdfFile(p.TicketPdfPath);
             }
-        }
-
-        private static void DrawReceiptPage(Graphics g, Rectangle area, BookingInfo b)
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (Font title = new Font("Segoe UI", 22F, FontStyle.Bold))
-            using (Font sub = new Font("Segoe UI", 9.5F))
-            using (Font label = new Font("Segoe UI", 9F, FontStyle.Bold))
-            using (Font value = new Font("Segoe UI", 11F))
-            using (Font big = new Font("Segoe UI", 16F, FontStyle.Bold))
-            using (SolidBrush navy = new SolidBrush(UiKit.Navy))
-            using (SolidBrush gold = new SolidBrush(UiKit.GoldBright))
-            using (SolidBrush muted = new SolidBrush(UiKit.TextMuted))
-            using (SolidBrush dark = new SolidBrush(UiKit.TextDark))
-            using (Pen line = new Pen(UiKit.Border, 1.5F))
-            {
-                int x = area.Left, y = area.Top, w = area.Width;
-
-                g.FillRectangle(navy, x, y, w, 72);
-                g.DrawString("✈ AeroEase", title, Brushes.White, x + 16, y + 14);
-                g.DrawString("CONSOLIDATED RECEIPT", label, gold, x + w - 190, y + 26);
-                y += 90;
-
-                DrawPair(g, label, value, muted, dark, x, y, "RECEIPT NO", b.ReceiptNumber);
-                DrawPair(g, label, value, muted, dark, x + w / 2, y, "DATE PAID", b.PaidAt.ToString("MMM d yyyy h:mm tt"));
-                y += 56;
-                DrawPair(g, label, value, muted, dark, x, y, "BOOKING CODE (PNR)", b.PnrCode);
-                DrawPair(g, label, value, muted, dark, x + w / 2, y, "FLIGHT", b.Flight.FlightNumber + "  " + b.Flight.Origin.City + " → " + b.Flight.Destination.City);
-                y += 56;
-                DrawPair(g, label, value, muted, dark, x, y, "PAYMENT METHOD", b.PaymentMethod);
-                DrawPair(g, label, value, muted, dark, x + w / 2, y, "REFERENCE", MaskedReference(b.PaymentReference));
-                y += 62;
-
-                g.DrawLine(line, x, y, x + w, y); y += 12;
-                g.DrawString("PASSENGERS & TICKETS COVERED (" + b.Passengers.Count + " PASSENGERS)", label, navy, x, y);
-                y += 24;
-
-                foreach (PassengerInfo p in b.Passengers)
-                {
-                    g.DrawString("• " + p.FullName + " (" + p.PassengerType + ")  —  Seat " + p.AssignedSeat.SeatNumber + "  —  " + p.TicketNumber, sub, dark, x + 8, y);
-                    y += 22;
-                }
-
-                y += 10;
-                g.DrawLine(line, x, y, x + w, y); y += 14;
-
-                DrawAmount(g, value, dark, x, y, w, "Base fare (" + (b.IsVipRoomBooking ? "VIP Room " + b.VipRoomNumber + " - 6 Seats" : b.Passengers.Count + " Passengers") + ")", PassengerStore.Money(b.Fare.BaseAmount)); y += 28;
-                DrawAmount(g, value, dark, x, y, w, "Child discount", "-" + PassengerStore.Money(b.Fare.ChildDiscount)); y += 28;
-                DrawAmount(g, value, dark, x, y, w, "Taxes (12%)", PassengerStore.Money(b.Fare.Taxes)); y += 28;
-                DrawAmount(g, value, dark, x, y, w, "Service fees", PassengerStore.Money(b.Fare.Fees)); y += 28;
-                DrawAmount(g, value, dark, x, y, w, "Promo discount", "-" + PassengerStore.Money(b.Fare.PromoDiscount)); y += 36;
-                g.DrawLine(line, x, y, x + w, y); y += 12;
-                DrawAmount(g, big, navy, x, y, w, "TOTAL PAID", PassengerStore.Money(b.Fare.Total)); y += 56;
-
-                g.DrawString("One consolidated receipt issued for your group booking. Thank you for flying with AeroEase.", sub, muted, x, y);
-            }
-        }
-
-        private static void DrawPair(Graphics g, Font label, Font value, Brush labelBrush, Brush valueBrush, int x, int y, string l, string v)
-        {
-            g.DrawString(l, label, labelBrush, x, y);
-            g.DrawString(v, value, valueBrush, x, y + 18);
-        }
-
-        private static void DrawAmount(Graphics g, Font f, Brush brush, int x, int y, int w, string label, string amount)
-        {
-            g.DrawString(label, f, brush, x, y);
-            using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far })
-                g.DrawString(amount, f, brush, new RectangleF(x, y, w, 30), right);
         }
     }
 
@@ -2144,7 +2937,7 @@ namespace AeroEase
             };
 
             AddStatBlock(pnlStats, "TOTAL BOOKINGS", lblStatBookings, 30);
-            AddStatBlock(pnlStats, "TICKETS ISSUED", lblStatTickets, 330);
+            AddStatBlock(pnlStats, "ISSUED TICKETS", lblStatTickets, 330);
             AddStatBlock(pnlStats, "TOTAL SPENT", lblStatSpent, 630);
 
             Panel pnlForm = new Panel
@@ -2169,11 +2962,11 @@ namespace AeroEase
             AddProfileField(pnlForm, "Date of Birth", dtpDob, 608, 82, 260);
 
             AddProfileField(pnlForm, "Email Address", txtEmail, 24, 152, 260);
-            AddProfileField(pnlForm, "Mobile Number", txtPhone, 316, 152, 260);
+            AddProfileField(pnlForm, "Mobile Number (+639 + 9 digits)", txtPhone, 316, 152, 260);
             AddProfileField(pnlForm, "Nationality", txtNationality, 608, 152, 260);
 
             cboDocType.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboDocType.Items.AddRange(new object[] { "Passport", "National ID", "Driver's License" });
+            cboDocType.Items.AddRange(new object[] { "Passport", "National ID", "Driver's License", "School ID", "Birth Cert" });
             AddProfileField(pnlForm, "Default ID Type", cboDocType, 24, 222, 260);
             AddProfileField(pnlForm, "Default ID Number", txtDocNo, 316, 222, 260);
 
@@ -2226,13 +3019,16 @@ namespace AeroEase
             txtPhone.Text = p.Phone;
             txtNationality.Text = p.Nationality;
             if (p.DateOfBirth <= DateTime.Today) dtpDob.Value = p.DateOfBirth;
-            cboDocType.SelectedItem = p.DocumentType;
+            if (cboDocType.Items.Contains(p.DocumentType))
+                cboDocType.SelectedItem = p.DocumentType;
+            else if (string.Equals(p.DocumentType, "Birth Cert / School ID", StringComparison.OrdinalIgnoreCase))
+                cboDocType.SelectedItem = "School ID";
             if (cboDocType.SelectedIndex < 0) cboDocType.SelectedIndex = 0;
             txtDocNo.Text = p.DocumentNumber;
 
             List<BookingInfo> list = PassengerStore.BookingsFor(user);
             lblStatBookings.Text = list.Count.ToString();
-            lblStatTickets.Text = list.Sum(b => b.Passengers.Count).ToString();
+            lblStatTickets.Text = list.Where(b => b.IsTicketReleased).Sum(b => b.Passengers.Count).ToString();
             lblStatSpent.Text = PassengerStore.Money(list.Sum(b => b.Fare.Total));
         }
 
@@ -2264,8 +3060,8 @@ namespace AeroEase
     {
         public BookingConfirmationForm(BookingInfo b)
         {
-            Text = "AeroEase - Group Booking Confirmed";
-            Size = new Size(680, 680);
+            Text = "AeroEase - Payment Submitted (Pending Approval)";
+            Size = new Size(680, 560);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -2273,41 +3069,27 @@ namespace AeroEase
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9.5F);
 
-            Panel header = new Panel { Dock = DockStyle.Top, Height = 84, BackColor = UiKit.Navy };
-            header.Controls.Add(UiKit.MakeLabel("✔  Group Booking Confirmed", 16F, FontStyle.Bold, Color.White, 24, 14));
-            header.Controls.Add(UiKit.MakeLabel("Booking Reference (PNR): " + b.PnrCode + "   •   " + b.Passengers.Count + " Individual Tickets Issued", 10.5F, FontStyle.Bold, UiKit.GoldBright, 26, 48));
+            Panel header = new Panel { Dock = DockStyle.Top, Height = 88, BackColor = UiKit.Navy };
+            header.Controls.Add(UiKit.MakeLabel("✔  Payment Submitted — Pending Admin Approval", 15F, FontStyle.Bold, Color.White, 24, 14));
+            header.Controls.Add(UiKit.MakeLabel("PNR: " + b.PnrCode + "   •   Receipt: " + b.ReceiptNumber + "   •   24h Review Target", 10F, FontStyle.Bold, UiKit.GoldBright, 26, 48));
 
             Panel body = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(24), BackColor = Color.White };
             int y = 10;
-            y = Section(body, "6. RESERVATION & FLIGHT SUMMARY", y,
+            y = Section(body, "RESERVATION & PAYMENT SUMMARY", y,
                 "Booking Reference", b.PnrCode,
                 "Flight", b.Flight.FlightNumber + "   " + b.Flight.Origin.City + " → " + b.Flight.Destination.City,
-                "Departure", b.Flight.Departure.ToString("ddd, MMM d yyyy h:mm tt"),
-                "Cabin / Seats", b.SeatSummary);
-
-            body.Controls.Add(UiKit.MakeLabel("INDIVIDUAL E-TICKETS GENERATED (" + b.Passengers.Count + " TICKETS)", 8.5F, FontStyle.Bold, UiKit.Gold, 24, y));
-            y += 22;
-            foreach (PassengerInfo p in b.Passengers)
-            {
-                body.Controls.Add(UiKit.MakeLabel(p.TicketNumber, 9.5F, FontStyle.Bold, UiKit.Navy, 24, y));
-                body.Controls.Add(UiKit.MakeLabel(p.FullName + " (" + p.PassengerType + ")  —  Seat " + p.AssignedSeat.SeatNumber, 9.5F, FontStyle.Regular, UiKit.TextDark, 165, y));
-                y += 24;
-            }
-            y += 14;
-
-            Section(body, "7. CONSOLIDATED GROUP RECEIPT", y,
-                "Receipt No", b.ReceiptNumber,
-                "Payment", b.PaymentMethod + " — " + b.PaymentStatus,
-                "Total Paid", PassengerStore.Money(b.Fare.Total));
+                "Reservation Status", b.ReservationStatus,
+                "Payment Status", b.PaymentStatus + " (" + b.PaymentMethod + ")",
+                "Total Paid", PassengerStore.Money(b.Fare.Total),
+                "Receipt PDF", b.ReceiptPdfPath,
+                "Ticket Status", b.TicketStatus + " (Available after admin confirmation)");
 
             Panel footer = new Panel { Dock = DockStyle.Bottom, Height = 70, BackColor = UiKit.Bg };
-            Button btnTicket = UiKit.MakeButton("Print All " + b.Passengers.Count + " Tickets", 24, 14, 185, 40, true);
-            Button btnReceipt = UiKit.MakeButton("Print Group Receipt", 219, 14, 175, 40, false);
-            Button btnClose = UiKit.MakeButton("Done", 506, 14, 130, 40, false);
-            btnTicket.Click += (s, e) => MyBookingsTab.ShowPrintPreview(this, b, true);
-            btnReceipt.Click += (s, e) => MyBookingsTab.ShowPrintPreview(this, b, false);
+            Button btnOpenReceipt = UiKit.MakeButton("Open Receipt PDF", 24, 14, 185, 40, true);
+            Button btnClose = UiKit.MakeButton("Go to My Bookings", 476, 14, 165, 40, false);
+            btnOpenReceipt.Click += (s, e) => Passenger.OpenPdfFile(b.ReceiptPdfPath);
             btnClose.Click += (s, e) => Close();
-            footer.Controls.AddRange(new Control[] { btnTicket, btnReceipt, btnClose });
+            footer.Controls.AddRange(new Control[] { btnOpenReceipt, btnClose });
 
             Controls.Add(body);
             Controls.Add(footer);
@@ -2321,10 +3103,10 @@ namespace AeroEase
             for (int i = 0; i + 1 < pairs.Length; i += 2)
             {
                 parent.Controls.Add(UiKit.MakeLabel(pairs[i], 9.5F, FontStyle.Regular, UiKit.TextMuted, 24, y));
-                parent.Controls.Add(UiKit.MakeLabel(pairs[i + 1], 9.5F, FontStyle.Bold, UiKit.TextDark, 165, y));
-                y += 25;
+                parent.Controls.Add(UiKit.MakeLabel(pairs[i + 1], 9.5F, FontStyle.Bold, UiKit.TextDark, 175, y));
+                y += 28;
             }
-            return y + 12;
+            return y + 10;
         }
     }
 }

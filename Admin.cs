@@ -18,7 +18,6 @@ namespace AeroEase
 
         private AdminDashboardView dashboardView;
         private AdminFlightsView flightsView;
-        private AdminSchedulesView schedulesView;
         private AdminSeatsView seatsView;
         private AdminPassengersView passengersView;
         private AdminReservationsView reservationsView;
@@ -63,7 +62,7 @@ namespace AeroEase
         {
             Button[] navButtons =
             {
-                btnNavDashboard, btnNavFlights, btnNavSchedules, btnNavSeats,
+                btnNavDashboard, btnNavFlights, btnNavSeats,
                 btnNavPassengers, btnNavReservations, btnNavPayments, btnNavReports, btnNavBackup
             };
 
@@ -87,11 +86,6 @@ namespace AeroEase
             {
                 flightsView.RefreshData();
                 SelectSection(btnNavFlights, "FLIGHTS");
-            };
-            btnNavSchedules.Click += (s, e) =>
-            {
-                schedulesView.RefreshData();
-                SelectSection(btnNavSchedules, "SCHEDULES");
             };
             btnNavSeats.Click += (s, e) =>
             {
@@ -170,7 +164,6 @@ namespace AeroEase
 
             dashboardView.Visible = navBtn == btnNavDashboard;
             flightsView.Visible = navBtn == btnNavFlights;
-            schedulesView.Visible = navBtn == btnNavSchedules;
             seatsView.Visible = navBtn == btnNavSeats;
             passengersView.Visible = navBtn == btnNavPassengers;
             reservationsView.Visible = navBtn == btnNavReservations;
@@ -180,7 +173,6 @@ namespace AeroEase
 
             btnNavDashboard.Invalidate();
             btnNavFlights.Invalidate();
-            btnNavSchedules.Invalidate();
             btnNavSeats.Invalidate();
             btnNavPassengers.Invalidate();
             btnNavReservations.Invalidate();
@@ -193,10 +185,9 @@ namespace AeroEase
         {
             dashboardView = new AdminDashboardView();
             flightsView = new AdminFlightsView();
-            schedulesView = new AdminSchedulesView();
             seatsView = new AdminSeatsView();
             passengersView = new AdminPassengersView();
-            reservationsView = new AdminReservationsView();
+            reservationsView = new AdminReservationsView(activeAdmin);
             paymentsView = new AdminPaymentsView();
             reportsView = new AdminReportsView();
             backupView = new AdminBackupView();
@@ -219,16 +210,9 @@ namespace AeroEase
 
             flightsView.DataChanged += () =>
             {
-                schedulesView.RefreshData();
                 seatsView.RefreshData();
                 dashboardView.RefreshData();
                 reportsView.RefreshData();
-            };
-
-            schedulesView.DataChanged += () =>
-            {
-                flightsView.RefreshData();
-                dashboardView.RefreshData();
             };
 
             seatsView.DataChanged += () =>
@@ -241,7 +225,6 @@ namespace AeroEase
             {
                 dashboardView.RefreshData();
                 flightsView.RefreshData();
-                schedulesView.RefreshData();
                 seatsView.RefreshData();
                 passengersView.RefreshData();
                 reservationsView.RefreshData();
@@ -251,7 +234,7 @@ namespace AeroEase
 
             pnlContentHost.Controls.AddRange(new Control[]
             {
-                dashboardView, flightsView, schedulesView, seatsView,
+                dashboardView, flightsView, seatsView,
                 passengersView, reservationsView, paymentsView, reportsView, backupView
             });
         }
@@ -279,13 +262,15 @@ namespace AeroEase
             return p;
         }
 
-        public static void ApplyBookingStatus(BookingInfo booking, string newStatus)
+        public static void ApplyBookingStatus(BookingInfo booking, string newStatus, string adminName = "Admin")
         {
             if (booking == null) return;
-            booking.ReservationStatus = newStatus;
 
             if (string.Equals(newStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
             {
+                booking.ReservationStatus = "Cancelled";
+                booking.TicketStatus = "Not Issued";
+
                 if (booking.ReservedSeats != null)
                 {
                     foreach (SeatInfo s in booking.ReservedSeats)
@@ -295,13 +280,22 @@ namespace AeroEase
                         s.LockedUntil = null;
                     }
                 }
-                if (string.Equals(booking.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(booking.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(booking.PaymentStatus, "Payment Verified", StringComparison.OrdinalIgnoreCase))
                 {
                     booking.PaymentStatus = "Refunded";
                 }
             }
             else if (string.Equals(newStatus, "Confirmed", StringComparison.OrdinalIgnoreCase))
             {
+                booking.ReservationStatus = "Confirmed";
+                booking.TicketStatus = "Ticket Issued";
+                booking.PaymentStatus = "Paid";
+                booking.ApprovedBy = string.IsNullOrWhiteSpace(adminName) ? "Admin" : adminName;
+                booking.ApprovedAt = DateTime.Now;
+                booking.PaidAt = DateTime.Now;
+                booking.RejectionReason = null;
+
                 if (booking.ReservedSeats != null)
                 {
                     foreach (SeatInfo s in booking.ReservedSeats)
@@ -311,10 +305,15 @@ namespace AeroEase
                         s.LockedUntil = null;
                     }
                 }
-                if (string.Equals(booking.PaymentStatus, "Pending", StringComparison.OrdinalIgnoreCase))
+
+                string dateTag = DateTime.Now.ToString("yyMMdd");
+                int seq = 1;
+                foreach (PassengerInfo p in booking.Passengers)
                 {
-                    booking.PaymentStatus = "Paid";
-                    booking.PaidAt = DateTime.Now;
+                    if (string.IsNullOrWhiteSpace(p.TicketNumber))
+                        p.TicketNumber = "TKT-" + dateTag + "-" + booking.ReservationId.ToString("D3") + "-" + (seq++).ToString("D2");
+
+                    p.TicketPdfPath = Ticket.GeneratePdf(booking, p);
                 }
             }
         }
@@ -426,11 +425,12 @@ namespace AeroEase
             dgvTimeline.Rows.Clear();
             foreach (FlightInfo f in flights.OrderBy(x => x.Departure))
             {
+                int totalSeats = f.Seats != null && f.Seats.Count > 0 ? f.Seats.Count : PassengerStore.TotalSeats;
                 dgvTimeline.Rows.Add(
                     f.FlightNumber,
                     f.Route,
                     f.Departure.ToString("MMM d  h:mm tt"),
-                    f.AvailableSeats + "/" + PassengerStore.TotalSeats,
+                    f.AvailableSeats + "/" + totalSeats,
                     f.Status);
             }
 
@@ -489,7 +489,7 @@ namespace AeroEase
                 using (Pen p = new Pen(UiKit.Border))
                     e.Graphics.DrawLine(p, 0, 0, pnlEditor.Width, 0);
             };
-            pnlEditor.Controls.Add(UiKit.MakeLabel("Add New Flight or Update Selected Flight", 11F, FontStyle.Bold, UiKit.Navy, 24, 10));
+            pnlEditor.Controls.Add(UiKit.MakeLabel("Flight CRUD — Insert, Edit, Update & Delete", 11F, FontStyle.Bold, UiKit.Navy, 24, 10));
 
             pnlEditor.Controls.Add(UiKit.MakeLabel("Flight No", 8.5F, FontStyle.Bold, UiKit.TextMuted, 24, 38));
             txtFlightNo.Location = new Point(24, 56);
@@ -555,15 +555,18 @@ namespace AeroEase
             cboStatus.SelectedIndex = 0;
             UiKit.StyleInput(cboStatus);
 
-            Button btnAdd = UiKit.MakeButton("+ Add Flight", 464, 110, 130, 36, true);
-            Button btnUpdate = UiKit.MakeButton("Update Selected", 604, 110, 145, 36, false);
+            Button btnAdd = UiKit.MakeButton("+ Insert Flight", 464, 110, 125, 36, true);
+            Button btnUpdate = UiKit.MakeButton("Update", 597, 110, 105, 36, false);
+            Button btnDelete = UiKit.MakeButton("Delete", 710, 110, 105, 36, false);
+
             btnAdd.Click += (s, e) => AddFlight();
             btnUpdate.Click += (s, e) => UpdateSelectedFlight();
+            btnDelete.Click += (s, e) => DeleteSelectedFlight();
 
             pnlEditor.Controls.AddRange(new Control[]
             {
                 txtFlightNo, cboOrigin, cboDestination, dtpDep, nudDuration,
-                txtAircraft, nudFare, cboStatus, btnAdd, btnUpdate
+                txtAircraft, nudFare, cboStatus, btnAdd, btnUpdate, btnDelete
             });
 
             Controls.Add(gridHost);
@@ -577,6 +580,7 @@ namespace AeroEase
             dgv.Rows.Clear();
             foreach (FlightInfo f in PassengerStore.Flights.OrderBy(x => x.Departure))
             {
+                int totalSeats = f.Seats != null && f.Seats.Count > 0 ? f.Seats.Count : PassengerStore.TotalSeats;
                 int idx = dgv.Rows.Add(
                     f.FlightNumber,
                     f.Route,
@@ -585,7 +589,7 @@ namespace AeroEase
                     f.Arrival.ToString("h:mm tt"),
                     f.Aircraft,
                     PassengerStore.Money(f.BaseFare),
-                    f.AvailableSeats + "/" + PassengerStore.TotalSeats,
+                    f.AvailableSeats + "/" + totalSeats,
                     f.Status);
                 dgv.Rows[idx].Tag = f;
             }
@@ -593,6 +597,10 @@ namespace AeroEase
             {
                 dgv.Rows[0].Selected = true;
                 PopulateFromSelected();
+            }
+            else if (dgv.Rows.Count == 0)
+            {
+                txtFlightNo.Text = "";
             }
         }
 
@@ -655,7 +663,11 @@ namespace AeroEase
         private void UpdateSelectedFlight()
         {
             FlightInfo f = SelectedFlight();
-            if (f == null) return;
+            if (f == null)
+            {
+                MessageBox.Show("Select a flight to update.", "No Selection", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
             AirportInfo orig = cboOrigin.SelectedItem as AirportInfo;
             AirportInfo dest = cboDestination.SelectedItem as AirportInfo;
@@ -676,35 +688,50 @@ namespace AeroEase
             MessageBox.Show("Flight " + f.FlightNumber + " updated.", "Flight Updated", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        private void DeleteSelectedFlight()
+        {
+            FlightInfo f = SelectedFlight();
+            if (f == null)
+            {
+                MessageBox.Show("Select a flight to delete.", "No Selection", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            DialogResult confirm = MessageBox.Show(
+                "Delete flight " + f.FlightNumber + " (" + f.Route + ")?",
+                "Confirm Delete",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+
+            if (confirm != DialogResult.Yes) return;
+
+            PassengerStore.Flights.Remove(f);
+            RefreshData();
+            if (DataChanged != null) DataChanged();
+            MessageBox.Show("Flight " + f.FlightNumber + " deleted.", "Flight Deleted", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
         private static List<SeatInfo> BuildFreshSeats(int flightId)
         {
             List<SeatInfo> seats = new List<SeatInfo>();
             int seatId = flightId * 1000;
-            for (int room = 1; room <= PassengerStore.VipRooms; room++)
+            string letters = "ABCDEF";
+            int colsPerRow = 6;
+            int totalRows = Math.Max(2, PassengerStore.SeatRows);
+
+            for (int row = 1; row <= totalRows; row++)
             {
-                for (int n = 0; n < PassengerStore.VipSeatsPerRoom; n++)
+                string seatClass = row <= 2 ? "VIP" : (row <= 5 ? "Preferred" : "Standard");
+                decimal fee = row <= 2 ? PassengerStore.VipSeatFee : (row <= 5 ? PassengerStore.PreferredSeatFee : PassengerStore.StandardSeatFee);
+
+                for (int c = 0; c < colsPerRow; c++)
                 {
                     seats.Add(new SeatInfo
                     {
                         SeatId = seatId++,
-                        SeatNumber = "V" + room + "-" + (n + 1),
-                        SeatClass = "VIP",
-                        Room = room,
-                        Col = n,
-                        SeatStatus = "Available"
-                    });
-                }
-            }
-            string letters = "ABCDEFGH";
-            for (int row = 1; row <= PassengerStore.EconomyRows; row++)
-            {
-                for (int c = 0; c < PassengerStore.EconomyColumns; c++)
-                {
-                    seats.Add(new SeatInfo
-                    {
-                        SeatId = seatId++,
-                        SeatNumber = row.ToString() + letters[c],
-                        SeatClass = "Economy",
+                        SeatNumber = row.ToString("D2") + letters[c],
+                        SeatClass = seatClass,
+                        ExtraFee = fee,
                         Row = row,
                         Col = c,
                         SeatStatus = "Available"
@@ -715,138 +742,34 @@ namespace AeroEase
         }
     }
 
-    public class AdminSchedulesView : UserControl
-    {
-        public event Action DataChanged;
-
-        private readonly DataGridView dgv = new DataGridView();
-        private readonly DateTimePicker dtpDeparture = new DateTimePicker();
-        private readonly DateTimePicker dtpArrival = new DateTimePicker();
-        private readonly ComboBox cboStatus = new ComboBox();
-
-        public AdminSchedulesView()
-        {
-            Font = new Font("Segoe UI", 9.5F);
-            BackColor = UiKit.Bg;
-            Dock = DockStyle.Fill;
-
-            UiKit.StyleGrid(dgv);
-            dgv.Dock = DockStyle.Fill;
-            dgv.Columns.Add("flight", "Flight");
-            dgv.Columns.Add("route", "Route");
-            dgv.Columns.Add("dep", "Scheduled Departure");
-            dgv.Columns.Add("arr", "Scheduled Arrival");
-            dgv.Columns.Add("aircraft", "Aircraft");
-            dgv.Columns.Add("status", "Status");
-            dgv.SelectionChanged += (s, e) => SyncPickers();
-
-            Panel gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 12), BackColor = UiKit.Bg };
-            gridHost.Controls.Add(dgv);
-
-            Panel pnlBar = new Panel { Dock = DockStyle.Bottom, Height = 112, BackColor = Color.White };
-            pnlBar.Paint += (s, e) =>
-            {
-                using (Pen p = new Pen(UiKit.Border))
-                    e.Graphics.DrawLine(p, 0, 0, pnlBar.Width, 0);
-            };
-            pnlBar.Controls.Add(UiKit.MakeLabel("Adjust Flight Schedule & Operational Status", 11F, FontStyle.Bold, UiKit.Navy, 24, 10));
-
-            pnlBar.Controls.Add(UiKit.MakeLabel("Departure", 8.5F, FontStyle.Bold, UiKit.TextMuted, 24, 38));
-            dtpDeparture.Location = new Point(24, 58);
-            dtpDeparture.Width = 195;
-            dtpDeparture.Format = DateTimePickerFormat.Custom;
-            dtpDeparture.CustomFormat = "MMM dd, yyyy hh:mm tt";
-            UiKit.StyleInput(dtpDeparture);
-
-            pnlBar.Controls.Add(UiKit.MakeLabel("Arrival", 8.5F, FontStyle.Bold, UiKit.TextMuted, 234, 38));
-            dtpArrival.Location = new Point(234, 58);
-            dtpArrival.Width = 195;
-            dtpArrival.Format = DateTimePickerFormat.Custom;
-            dtpArrival.CustomFormat = "MMM dd, yyyy hh:mm tt";
-            UiKit.StyleInput(dtpArrival);
-
-            pnlBar.Controls.Add(UiKit.MakeLabel("Status", 8.5F, FontStyle.Bold, UiKit.TextMuted, 444, 38));
-            cboStatus.Location = new Point(444, 58);
-            cboStatus.Width = 150;
-            cboStatus.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboStatus.Items.AddRange(new object[] { "Scheduled", "Boarding", "Delayed", "Cancelled" });
-            UiKit.StyleInput(cboStatus);
-
-            Button btnSave = UiKit.MakeButton("Save Schedule", 610, 54, 155, 36, true);
-            btnSave.Click += (s, e) => SaveSchedule();
-
-            pnlBar.Controls.AddRange(new Control[] { dtpDeparture, dtpArrival, cboStatus, btnSave });
-
-            Controls.Add(gridHost);
-            Controls.Add(pnlBar);
-
-            RefreshData();
-        }
-
-        public void RefreshData()
-        {
-            dgv.Rows.Clear();
-            foreach (FlightInfo f in PassengerStore.Flights.OrderBy(x => x.Departure))
-            {
-                int idx = dgv.Rows.Add(
-                    f.FlightNumber,
-                    f.Origin.City + " → " + f.Destination.City,
-                    f.Departure.ToString("ddd, MMM d, yyyy  h:mm tt"),
-                    f.Arrival.ToString("ddd, MMM d, yyyy  h:mm tt"),
-                    f.Aircraft,
-                    f.Status);
-                dgv.Rows[idx].Tag = f;
-            }
-            if (dgv.Rows.Count > 0 && dgv.SelectedRows.Count == 0)
-            {
-                dgv.Rows[0].Selected = true;
-                SyncPickers();
-            }
-        }
-
-        private FlightInfo Selected()
-        {
-            if (dgv.SelectedRows.Count == 0) return null;
-            return dgv.SelectedRows[0].Tag as FlightInfo;
-        }
-
-        private void SyncPickers()
-        {
-            FlightInfo f = Selected();
-            if (f == null) return;
-            dtpDeparture.Value = f.Departure;
-            dtpArrival.Value = f.Arrival >= f.Departure ? f.Arrival : f.Departure.AddHours(1);
-            cboStatus.SelectedItem = f.Status;
-        }
-
-        private void SaveSchedule()
-        {
-            FlightInfo f = Selected();
-            if (f == null) return;
-            if (dtpArrival.Value <= dtpDeparture.Value)
-            {
-                MessageBox.Show("Arrival time must be later than departure time.", "Schedule Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            f.Departure = dtpDeparture.Value;
-            f.Arrival = dtpArrival.Value;
-            f.Status = cboStatus.SelectedItem.ToString();
-
-            RefreshData();
-            if (DataChanged != null) DataChanged();
-            MessageBox.Show("Schedule updated for " + f.FlightNumber + ".", "Schedule Saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-    }
-
     public class AdminSeatsView : UserControl
     {
         public event Action DataChanged;
 
+        private readonly Panel pnlTop = new Panel();
+        private readonly Label lblFlight = new Label();
         private readonly ComboBox cboFlight = new ComboBox();
-        private readonly Label lblSummary = new Label();
+        private readonly Button btnReleaseLocks = UiKit.MakeButton("Release All Locks", 0, 16, 155, 36, false);
+        private readonly Panel pnlSummaryBadges = new Panel();
+        private readonly Label lblAvailBadge = new Label();
+        private readonly Label lblBookedBadge = new Label();
+
+        private readonly Panel pnlCabinWrap = new Panel();
         private readonly Panel pnlSeatGrid = new Panel();
+
+        private readonly Panel pnlSide = new Panel();
+        private readonly Label lblInspectTitle = new Label();
+        private readonly Label lblInspectClass = new Label();
+        private readonly Label lblInspectStatus = new Label();
+        private readonly Label lblInspectNote = new Label();
+        private readonly Button btnQuickToggle = UiKit.MakeButton("Book / Release", 18, 178, 264, 38, true);
+        private readonly Panel pnlOccupancyTrack = new Panel();
+        private readonly Label lblOccupancyText = new Label();
+        private readonly Panel pnlLegendBox = new Panel();
+
         private SeatInfo inspectedSeat;
+        private int lastToggledCount = 1;
+        private double occupancyRatio = 0;
 
         public AdminSeatsView()
         {
@@ -854,37 +777,204 @@ namespace AeroEase
             BackColor = UiKit.Bg;
             Dock = DockStyle.Fill;
 
-            Panel pnlTop = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = UiKit.Bg };
-            pnlTop.Controls.Add(UiKit.MakeLabel("Flight:", 9.5F, FontStyle.Bold, UiKit.Navy, 24, 21));
-            cboFlight.Location = new Point(78, 17);
-            cboFlight.Width = 340;
+            pnlTop.Dock = DockStyle.Top;
+            pnlTop.Height = 68;
+            pnlTop.BackColor = UiKit.Bg;
+
+            lblFlight = UiKit.MakeLabel("Flight", 9F, FontStyle.Bold, UiKit.TextMuted, 24, 23);
+
+            cboFlight.Location = new Point(74, 18);
+            cboFlight.Width = 460;
+            cboFlight.DropDownWidth = 560;
             cboFlight.DropDownStyle = ComboBoxStyle.DropDownList;
             UiKit.StyleInput(cboFlight);
-            cboFlight.SelectedIndexChanged += (s, e) => RenderFlightSeats();
-
-            Button btnReleaseLocks = UiKit.MakeButton("Release Expired/All Locks", 434, 15, 200, 34, false);
-            btnReleaseLocks.Click += (s, e) => ReleaseAllLocks();
-
-            lblSummary.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-            lblSummary.ForeColor = UiKit.Navy;
-            lblSummary.AutoSize = true;
-            lblSummary.Location = new Point(650, 22);
-
-            pnlTop.Controls.AddRange(new Control[] { cboFlight, btnReleaseLocks, lblSummary });
-
-            pnlSeatGrid.Location = new Point(24, 68);
-            pnlSeatGrid.Size = new Size(1000, 560);
-            pnlSeatGrid.AutoScroll = true;
-            pnlSeatGrid.BackColor = Color.White;
-
-            Controls.AddRange(new Control[] { pnlTop, pnlSeatGrid });
-
-            Resize += (s, e) =>
+            cboFlight.SelectedIndexChanged += (s, e) =>
             {
-                pnlSeatGrid.Size = new Size(Math.Max(880, ClientSize.Width - 48), Math.Max(480, ClientSize.Height - 88));
+                inspectedSeat = null;
+                RenderFlightSeats();
             };
 
+            btnReleaseLocks.Click += (s, e) => ReleaseAllLocks();
+
+            pnlSummaryBadges.Size = new Size(244, 34);
+            pnlSummaryBadges.BackColor = Color.Transparent;
+
+            StylePill(lblAvailBadge, 0, Color.FromArgb(236, 253, 245), Color.FromArgb(6, 95, 70));
+            StylePill(lblBookedBadge, 126, Color.FromArgb(241, 245, 249), Color.FromArgb(51, 65, 85));
+            pnlSummaryBadges.Controls.AddRange(new Control[] { lblAvailBadge, lblBookedBadge });
+
+            pnlTop.Controls.AddRange(new Control[] { lblFlight, cboFlight, btnReleaseLocks, pnlSummaryBadges });
+            pnlTop.Resize += (s, e) => LayoutTopBar();
+
+            pnlCabinWrap.BackColor = Color.White;
+            pnlCabinWrap.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(p, 0, 0, pnlCabinWrap.Width - 1, pnlCabinWrap.Height - 1);
+            };
+
+            Panel pnlCabinHeader = new Panel { Dock = DockStyle.Top, Height = 44, BackColor = Color.FromArgb(248, 250, 252) };
+            pnlCabinHeader.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawLine(p, 0, pnlCabinHeader.Height - 1, pnlCabinHeader.Width, pnlCabinHeader.Height - 1);
+            };
+            pnlCabinHeader.Controls.Add(UiKit.MakeLabel("CABIN SEAT MAP", 10.5F, FontStyle.Bold, UiKit.Navy, 20, 12));
+
+            pnlSeatGrid.Dock = DockStyle.Fill;
+            pnlSeatGrid.AutoScroll = true;
+            pnlSeatGrid.BackColor = Color.White;
+            pnlSeatGrid.MouseEnter += (s, e) => pnlSeatGrid.Focus();
+            pnlSeatGrid.Resize += (s, e) => RenderFlightSeats();
+
+            pnlCabinWrap.Controls.Add(pnlSeatGrid);
+            pnlCabinWrap.Controls.Add(pnlCabinHeader);
+
+            BuildSidePanel();
+
+            Controls.AddRange(new Control[] { pnlTop, pnlCabinWrap, pnlSide });
+
+            Resize += (s, e) => LayoutBody();
+            LayoutTopBar();
+            LayoutBody();
             RefreshData();
+        }
+
+        private void LayoutTopBar()
+        {
+            int leftX = 24;
+            lblFlight.Location = new Point(leftX, 23);
+
+            int comboX = leftX + 50;
+            int rightControlsW = 14 + btnReleaseLocks.Width + 14 + pnlSummaryBadges.Width;
+            int availableForCombo = Math.Max(280, pnlTop.ClientSize.Width - comboX - rightControlsW - 24);
+            cboFlight.Location = new Point(comboX, 18);
+            cboFlight.Width = availableForCombo;
+            cboFlight.DropDownWidth = Math.Max(availableForCombo + 80, 540);
+
+            int btnX = cboFlight.Right + 14;
+            btnReleaseLocks.Location = new Point(btnX, 16);
+
+            pnlSummaryBadges.Location = new Point(btnReleaseLocks.Right + 14, 17);
+        }
+
+        private void StylePill(Label lbl, int x, Color fill, Color fore)
+        {
+            lbl.Location = new Point(x, 2);
+            lbl.Size = new Size(118, 30);
+            lbl.BackColor = fill;
+            lbl.ForeColor = fore;
+            lbl.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+            lbl.TextAlign = ContentAlignment.MiddleCenter;
+        }
+
+        private void BuildSidePanel()
+        {
+            pnlSide.BackColor = Color.White;
+            pnlSide.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(p, 0, 0, pnlSide.Width - 1, pnlSide.Height - 1);
+                using (SolidBrush bar = new SolidBrush(UiKit.GoldBright))
+                    e.Graphics.FillRectangle(bar, 0, 0, pnlSide.Width, 4);
+            };
+
+            pnlSide.Controls.Add(UiKit.MakeLabel("SEAT INSPECTOR", 9.5F, FontStyle.Bold, UiKit.Navy, 18, 18));
+
+            lblInspectTitle.Location = new Point(18, 46);
+            lblInspectTitle.Size = new Size(264, 28);
+            lblInspectTitle.Font = new Font("Segoe UI", 13F, FontStyle.Bold);
+            lblInspectTitle.ForeColor = UiKit.Navy;
+            lblInspectTitle.Text = "No seat selected";
+
+            lblInspectClass.Location = new Point(18, 80);
+            lblInspectClass.Size = new Size(264, 22);
+            lblInspectClass.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            lblInspectClass.ForeColor = UiKit.TextMuted;
+
+            lblInspectStatus.Location = new Point(18, 104);
+            lblInspectStatus.Size = new Size(264, 22);
+            lblInspectStatus.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            lblInspectStatus.ForeColor = UiKit.Navy;
+
+            lblInspectNote.Location = new Point(18, 130);
+            lblInspectNote.Size = new Size(264, 40);
+            lblInspectNote.Font = new Font("Segoe UI", 8.5F);
+            lblInspectNote.ForeColor = UiKit.TextMuted;
+            lblInspectNote.Text = "Click any seat on the map. VIP Seat #1 or #2 updates all seats in that block.";
+
+            btnQuickToggle.Enabled = false;
+            btnQuickToggle.Click += (s, e) =>
+            {
+                FlightInfo f = cboFlight.SelectedItem as FlightInfo;
+                if (f != null && inspectedSeat != null)
+                    ToggleSeatStatus(f, inspectedSeat);
+            };
+
+            pnlSide.Controls.Add(UiKit.MakeLabel("CABIN OCCUPANCY", 8.5F, FontStyle.Bold, UiKit.TextMuted, 18, 236));
+
+            pnlOccupancyTrack.Location = new Point(18, 258);
+            pnlOccupancyTrack.Size = new Size(264, 12);
+            pnlOccupancyTrack.BackColor = Color.FromArgb(226, 232, 240);
+            pnlOccupancyTrack.Paint += (s, e) =>
+            {
+                int fillW = (int)Math.Round(pnlOccupancyTrack.Width * occupancyRatio);
+                if (fillW > 0)
+                {
+                    using (SolidBrush b = new SolidBrush(UiKit.Navy))
+                        e.Graphics.FillRectangle(b, 0, 0, fillW, pnlOccupancyTrack.Height);
+                }
+            };
+
+            lblOccupancyText.Location = new Point(18, 276);
+            lblOccupancyText.Size = new Size(264, 22);
+            lblOccupancyText.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+            lblOccupancyText.ForeColor = UiKit.Navy;
+
+            pnlLegendBox.Location = new Point(18, 314);
+            pnlLegendBox.Size = new Size(264, 168);
+            pnlLegendBox.BackColor = Color.FromArgb(248, 250, 252);
+            pnlLegendBox.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(p, 0, 0, pnlLegendBox.Width - 1, pnlLegendBox.Height - 1);
+            };
+
+            pnlLegendBox.Controls.Add(UiKit.MakeLabel("SEAT LEGEND", 8.5F, FontStyle.Bold, UiKit.Navy, 14, 12));
+            AddLegendItem(pnlLegendBox, 38, Color.FromArgb(255, 251, 235), Color.FromArgb(217, 119, 6), "VIP Seat (1 click)");
+            AddLegendItem(pnlLegendBox, 68, Color.FromArgb(239, 246, 255), Color.FromArgb(59, 130, 246), "Preferred (Rows 3–5)");
+            AddLegendItem(pnlLegendBox, 98, Color.White, Color.FromArgb(148, 163, 184), "Standard (Rows 6+)");
+            AddLegendItem(pnlLegendBox, 128, Color.FromArgb(226, 232, 240), Color.FromArgb(148, 163, 184), "Booked / Occupied");
+
+            pnlSide.Controls.AddRange(new Control[]
+            {
+                lblInspectTitle, lblInspectClass, lblInspectStatus, lblInspectNote,
+                btnQuickToggle, pnlOccupancyTrack, lblOccupancyText, pnlLegendBox
+            });
+        }
+
+        private void AddLegendItem(Panel host, int y, Color fill, Color border, string text)
+        {
+            Panel swatch = new Panel { Location = new Point(14, y + 2), Size = new Size(18, 18), BackColor = fill };
+            swatch.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(border, 1.5F))
+                    e.Graphics.DrawRectangle(p, 0, 0, swatch.Width - 1, swatch.Height - 1);
+            };
+            host.Controls.Add(swatch);
+            host.Controls.Add(UiKit.MakeLabel(text, 8.5F, FontStyle.Regular, UiKit.TextDark, 40, y + 2));
+        }
+
+        private void LayoutBody()
+        {
+            int sideW = 300;
+            int gap = 16;
+            int topY = 72;
+            int h = Math.Max(480, ClientSize.Height - 92);
+            int mapW = Math.Max(560, ClientSize.Width - 48 - sideW - gap);
+
+            pnlCabinWrap.SetBounds(24, topY, mapW, h);
+            pnlSide.SetBounds(24 + mapW + gap, topY, sideW, h);
         }
 
         public void RefreshData()
@@ -905,6 +995,113 @@ namespace AeroEase
             RenderFlightSeats();
         }
 
+        private void EnsureSixColsLayout(FlightInfo f)
+        {
+            if (f == null || f.Seats == null || f.Seats.Count == 0) return;
+
+            string letters = "ABCDEF";
+            int maxRow = Math.Max(2, f.Seats.Max(s => s.Row));
+            bool needsSixCols = f.Seats.Any(s => s.Col >= 3) || f.Seats.Count == maxRow * 6;
+
+            if (!needsSixCols)
+            {
+                List<SeatInfo> expanded = new List<SeatInfo>();
+                int nextSeatId = f.Seats.Max(s => s.SeatId) + 1;
+
+                for (int row = 1; row <= maxRow; row++)
+                {
+                    string seatClass = row <= 2 ? "VIP" : (row <= 5 ? "Preferred" : "Standard");
+                    decimal fee = row <= 2 ? PassengerStore.VipSeatFee : (row <= 5 ? PassengerStore.PreferredSeatFee : PassengerStore.StandardSeatFee);
+
+                    List<SeatInfo> existingRow = f.Seats.Where(s => s.Row == row).OrderBy(s => s.Col).ToList();
+                    for (int c = 0; c < 6; c++)
+                    {
+                        SeatInfo existing = existingRow.FirstOrDefault(x => x.Col == c);
+                        if (existing != null)
+                        {
+                            existing.SeatNumber = row.ToString("D2") + letters[c];
+                            existing.SeatClass = seatClass;
+                            existing.ExtraFee = fee;
+                            if (existing.SeatStatus == "Locked") existing.SeatStatus = "Available";
+                            existing.LockedBy = null;
+                            existing.LockedUntil = null;
+                            expanded.Add(existing);
+                        }
+                        else
+                        {
+                            SeatInfo donor = existingRow.Count > 0 ? existingRow[c % existingRow.Count] : null;
+                            string donorStatus = donor != null && donor.SeatStatus != "Locked" ? donor.SeatStatus : "Available";
+                            expanded.Add(new SeatInfo
+                            {
+                                SeatId = nextSeatId++,
+                                SeatNumber = row.ToString("D2") + letters[c],
+                                SeatClass = seatClass,
+                                ExtraFee = fee,
+                                Row = row,
+                                Col = c,
+                                SeatStatus = donorStatus,
+                                LockedBy = null,
+                                LockedUntil = null
+                            });
+                        }
+                    }
+                }
+
+                f.Seats.Clear();
+                f.Seats.AddRange(expanded);
+            }
+            else
+            {
+                foreach (SeatInfo seat in f.Seats)
+                {
+                    if (seat.Row <= 2)
+                    {
+                        seat.SeatClass = "VIP";
+                        seat.ExtraFee = PassengerStore.VipSeatFee;
+                    }
+                    else if (seat.Row <= 5)
+                    {
+                        seat.SeatClass = "Preferred";
+                        seat.ExtraFee = PassengerStore.PreferredSeatFee;
+                    }
+                    else
+                    {
+                        seat.SeatClass = "Standard";
+                        seat.ExtraFee = PassengerStore.StandardSeatFee;
+                    }
+                    if (seat.SeatStatus == "Locked") seat.SeatStatus = "Available";
+                    seat.LockedBy = null;
+                    seat.LockedUntil = null;
+                }
+            }
+
+            SyncVipBlock(f, true);
+            SyncVipBlock(f, false);
+        }
+
+        private void SyncVipBlock(FlightInfo f, bool leftSide)
+        {
+            List<SeatInfo> block = f.Seats
+                .Where(s => s.Row >= 1 && s.Row <= 2 && (leftSide ? s.Col <= 2 : s.Col >= 3))
+                .ToList();
+            if (block.Count == 0) return;
+
+            string status = block.Any(s => s.SeatStatus == "Booked") ? "Booked" : "Available";
+
+            foreach (SeatInfo s in block)
+            {
+                s.SeatStatus = status;
+                s.LockedBy = null;
+                s.LockedUntil = null;
+            }
+        }
+
+        private int SeatX(int baseSeatX, int col)
+        {
+            int aisleGap = col >= 3 ? 44 : 0;
+            return baseSeatX + col * 62 + aisleGap;
+        }
+
         private void RenderFlightSeats()
         {
             FlightInfo f = cboFlight.SelectedItem as FlightInfo;
@@ -916,96 +1113,272 @@ namespace AeroEase
                 return;
             }
 
+            EnsureSixColsLayout(f);
+
             int avail = f.Seats.Count(s => s.SeatStatus == "Available");
             int booked = f.Seats.Count(s => s.SeatStatus == "Booked");
-            int locked = f.Seats.Count(s => s.SeatStatus == "Locked");
-            lblSummary.Text = "Available: " + avail + "   •   Booked: " + booked + "   •   Locked: " + locked;
+            int total = Math.Max(1, f.Seats.Count);
 
-            int y = 14;
-            pnlSeatGrid.Controls.Add(UiKit.MakeLabel("VIP ROOMS (4 Suites x 6 Seats = 24 Seats) — Click a seat to toggle Available / Booked", 9.5F, FontStyle.Bold, UiKit.Gold, 16, y));
+            lblAvailBadge.Text = "Available: " + avail;
+            lblBookedBadge.Text = "Booked: " + booked;
+
+            occupancyRatio = (double)booked / total;
+            lblOccupancyText.Text = booked + " / " + total + " booked (" + (int)Math.Round(occupancyRatio * 100) + "%)";
+            pnlOccupancyTrack.Invalidate();
+
+            int fuselageW = 442;
+            int fuselageX = Math.Max(20, (pnlSeatGrid.ClientSize.Width - fuselageW) / 2);
+            int baseSeatX = fuselageX + 16;
+            int sectionW = fuselageW - 32;
+            int y = 20;
+
+            string[] colLetters = { "A", "B", "C", "D", "E", "F" };
+            for (int c = 0; c < 6; c++)
+            {
+                pnlSeatGrid.Controls.Add(new Label
+                {
+                    Text = colLetters[c],
+                    Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+                    ForeColor = UiKit.TextMuted,
+                    AutoSize = false,
+                    Size = new Size(54, 20),
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Location = new Point(SeatX(baseSeatX, c), y)
+                });
+            }
+
+            pnlSeatGrid.Controls.Add(new Label
+            {
+                Text = "AISLE",
+                Font = new Font("Segoe UI", 7.2F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(148, 163, 184),
+                AutoSize = false,
+                Size = new Size(44, 20),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(baseSeatX + 3 * 62, y)
+            });
+
             y += 28;
 
-            for (int room = 1; room <= PassengerStore.VipRooms; room++)
-            {
-                Panel roomBox = new Panel
-                {
-                    Location = new Point(16 + (room - 1) * 238, y),
-                    Size = new Size(228, 134),
-                    BackColor = Color.FromArgb(255, 251, 235)
-                };
-                roomBox.Paint += (s, e) =>
-                {
-                    using (Pen p = new Pen(UiKit.Gold, 1.5F))
-                        e.Graphics.DrawRectangle(p, 0, 0, roomBox.Width - 1, roomBox.Height - 1);
-                };
-                roomBox.Controls.Add(UiKit.MakeLabel("VIP Room " + room + " (6 Seats)", 9F, FontStyle.Bold, UiKit.Navy, 10, 8));
+            List<SeatInfo> vipLeftSeats = f.Seats
+                .Where(s => s.Row >= 1 && s.Row <= 2 && s.Col >= 0 && s.Col <= 2)
+                .OrderBy(s => s.Row)
+                .ThenBy(s => s.Col)
+                .ToList();
 
-                foreach (SeatInfo seat in f.Seats.Where(s => s.Room == room))
+            List<SeatInfo> vipRightSeats = f.Seats
+                .Where(s => s.Row >= 1 && s.Row <= 2 && s.Col >= 3 && s.Col <= 5)
+                .OrderBy(s => s.Row)
+                .ThenBy(s => s.Col)
+                .ToList();
+
+            int vipBoxW = 3 * 62 + 10;
+            int vipBoxH = 100;
+            int leftBoxX = SeatX(baseSeatX, 0) - 9;
+            int rightBoxX = SeatX(baseSeatX, 3) - 9;
+
+            pnlSeatGrid.Controls.Add(BuildVipBox(f, "VIP SEAT #1", vipLeftSeats, leftBoxX, y, vipBoxW, vipBoxH, 0));
+            pnlSeatGrid.Controls.Add(BuildVipBox(f, "VIP SEAT #2", vipRightSeats, rightBoxX, y, vipBoxW, vipBoxH, 3));
+
+            y += vipBoxH + 18;
+
+            int maxRow = f.Seats.Count > 0 ? f.Seats.Max(s => s.Row) : PassengerStore.SeatRows;
+
+            for (int row = 3; row <= maxRow; row++)
+            {
+                List<SeatInfo> rowSeats = f.Seats
+                    .Where(s => s.Row == row && s.Col >= 0 && s.Col < 6)
+                    .OrderBy(s => s.Col)
+                    .ToList();
+
+                if (row == 3)
+                {
+                    AddSectionDivider(baseSeatX, y, sectionW,
+                        "PREFERRED  •  Rows 3–5  (+" + PassengerStore.Money(PassengerStore.PreferredSeatFee) + ")",
+                        UiKit.Navy);
+                    y += 28;
+                }
+                else if (row == 6)
+                {
+                    y += 8;
+                    AddSectionDivider(baseSeatX, y, sectionW,
+                        "STANDARD  •  Rows 6+  (Included)",
+                        UiKit.TextMuted);
+                    y += 28;
+                }
+
+                foreach (SeatInfo seat in rowSeats)
                 {
                     SeatButton sb = new SeatButton(seat)
                     {
-                        Size = new Size(62, 42),
-                        Location = new Point(10 + (seat.Col % 3) * 70, 32 + (seat.Col / 3) * 48),
-                        Selected = seat.SeatStatus == "Locked",
+                        Size = new Size(54, 30),
+                        Location = new Point(SeatX(baseSeatX, seat.Col), y),
+                        Selected = false,
                         Taken = seat.SeatStatus == "Booked"
                     };
-                    sb.Click += (s, e) => ToggleSeatStatus(seat);
-                    roomBox.Controls.Add(sb);
+                    sb.Click += (s, e) => ToggleSeatStatus(f, seat);
+                    sb.MouseEnter += (s, e) => pnlSeatGrid.Focus();
+                    pnlSeatGrid.Controls.Add(sb);
                 }
-                pnlSeatGrid.Controls.Add(roomBox);
+
+                y += 38;
             }
 
-            y += 154;
-            pnlSeatGrid.Controls.Add(UiKit.MakeLabel("ECONOMY CABIN (136 Seats)", 9.5F, FontStyle.Bold, UiKit.Navy, 16, y));
-            y += 28;
-
-            foreach (SeatInfo seat in f.Seats.Where(s => s.Room == 0))
+            Panel fuselage = new Panel
             {
-                SeatButton sb = new SeatButton(seat)
-                {
-                    Size = new Size(46, 36),
-                    Location = new Point(16 + seat.Col * 52 + (seat.Col >= 4 ? 20 : 0), y + (seat.Row - 1) * 42),
-                    Selected = seat.SeatStatus == "Locked",
-                    Taken = seat.SeatStatus == "Booked"
-                };
-                sb.Click += (s, e) => ToggleSeatStatus(seat);
-                pnlSeatGrid.Controls.Add(sb);
-            }
+                Location = new Point(fuselageX, 10),
+                Size = new Size(fuselageW, y + 10),
+                BackColor = Color.FromArgb(252, 253, 255)
+            };
+            fuselage.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(Color.FromArgb(226, 232, 240), 1.5F))
+                    e.Graphics.DrawRectangle(p, 0, 0, fuselage.Width - 1, fuselage.Height - 1);
+            };
+            pnlSeatGrid.Controls.Add(fuselage);
+            fuselage.SendToBack();
 
             pnlSeatGrid.ResumeLayout(true);
+            UpdateSeatInfoBox();
         }
 
-        private void ToggleSeatStatus(SeatInfo seat)
+        private void AddSectionDivider(int x, int y, int width, string text, Color color)
         {
-            inspectedSeat = seat;
-            if (seat.SeatStatus == "Booked")
+            Panel strip = new Panel
             {
-                seat.SeatStatus = "Available";
+                Location = new Point(x, y),
+                Size = new Size(width, 22),
+                BackColor = Color.FromArgb(241, 245, 249)
+            };
+            strip.Controls.Add(UiKit.MakeLabel(text, 8F, FontStyle.Bold, color, 8, 3));
+            pnlSeatGrid.Controls.Add(strip);
+        }
+
+        private Panel BuildVipBox(FlightInfo f, string title, List<SeatInfo> seats, int x, int y, int w, int h, int colOffset)
+        {
+            bool allBooked = seats.Count > 0 && seats.All(s => s.SeatStatus == "Booked");
+
+            Panel vipBox = new Panel
+            {
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                BackColor = allBooked ? Color.FromArgb(241, 245, 249) : Color.FromArgb(255, 251, 235)
+            };
+            vipBox.Paint += (s, e) =>
+            {
+                Color border = allBooked ? Color.FromArgb(148, 163, 184) : Color.FromArgb(217, 119, 6);
+                using (Pen borderPen = new Pen(border, 2F))
+                    e.Graphics.DrawRectangle(borderPen, 0, 0, vipBox.Width - 1, vipBox.Height - 1);
+            };
+
+            string badge = allBooked ? " • BOOKED" : " • OPEN";
+            vipBox.Controls.Add(UiKit.MakeLabel(
+                title + badge,
+                7.8F, FontStyle.Bold,
+                allBooked ? Color.FromArgb(71, 85, 105) : Color.FromArgb(146, 64, 14),
+                9, 5));
+
+            foreach (SeatInfo seat in seats)
+            {
+                int localCol = seat.Col - colOffset;
+                int rowY = 26 + (seat.Row - 1) * 36;
+                SeatButton sb = new SeatButton(seat)
+                {
+                    Size = new Size(54, 30),
+                    Location = new Point(9 + localCol * 62, rowY),
+                    Selected = false,
+                    Taken = seat.SeatStatus == "Booked"
+                };
+                sb.Click += (s, e) => ToggleSeatStatus(f, seat);
+                sb.MouseEnter += (s, e) => pnlSeatGrid.Focus();
+                vipBox.Controls.Add(sb);
+            }
+
+            return vipBox;
+        }
+
+        private void UpdateSeatInfoBox()
+        {
+            if (inspectedSeat == null)
+            {
+                lblInspectTitle.Text = "No seat selected";
+                lblInspectClass.Text = "Class: —";
+                lblInspectStatus.Text = "Status: —";
+                lblInspectNote.Text = "Click any seat on the map. VIP Seat #1 or #2 updates all seats in that block.";
+                btnQuickToggle.Enabled = false;
+                btnQuickToggle.Text = "Book / Release";
+                return;
+            }
+
+            string feeText = inspectedSeat.ExtraFee > 0
+                ? "+" + PassengerStore.Money(inspectedSeat.ExtraFee)
+                : "Included";
+
+            btnQuickToggle.Enabled = true;
+            bool isBooked = inspectedSeat.SeatStatus == "Booked";
+
+            if (inspectedSeat.Row <= 2)
+            {
+                string vipLabel = inspectedSeat.Col <= 2 ? "VIP Seat #1" : "VIP Seat #2";
+                lblInspectTitle.Text = vipLabel;
+                lblInspectClass.Text = "VIP Seat  •  " + feeText;
+                lblInspectStatus.Text = "Status: " + inspectedSeat.SeatStatus;
+                lblInspectNote.Text = "Clicked " + inspectedSeat.SeatNumber + " — updated " + lastToggledCount + " seats together.";
+                btnQuickToggle.Text = isBooked ? "Release VIP Seat" : "Book VIP Seat";
             }
             else
             {
-                seat.SeatStatus = "Booked";
+                lblInspectTitle.Text = "Seat " + inspectedSeat.SeatNumber;
+                lblInspectClass.Text = inspectedSeat.SeatClass + "  •  " + feeText;
+                lblInspectStatus.Text = "Status: " + inspectedSeat.SeatStatus;
+                lblInspectNote.Text = "Single seat toggle.";
+                btnQuickToggle.Text = isBooked ? "Set Seat Available" : "Mark Seat Booked";
+            }
+        }
+
+        private void ToggleSeatStatus(FlightInfo f, SeatInfo seat)
+        {
+            inspectedSeat = seat;
+            string targetStatus = seat.SeatStatus == "Booked" ? "Available" : "Booked";
+
+            if (seat.Row <= 2 && f != null)
+            {
+                bool isLeftSide = seat.Col <= 2;
+                List<SeatInfo> vipSetSeats = f.Seats
+                    .Where(s => s.Row >= 1 && s.Row <= 2 && (isLeftSide ? s.Col <= 2 : s.Col >= 3))
+                    .ToList();
+
+                foreach (SeatInfo s in vipSetSeats)
+                {
+                    s.SeatStatus = targetStatus;
+                    s.LockedBy = null;
+                    s.LockedUntil = null;
+                }
+                lastToggledCount = vipSetSeats.Count;
+            }
+            else
+            {
+                seat.SeatStatus = targetStatus;
                 seat.LockedBy = null;
                 seat.LockedUntil = null;
+                lastToggledCount = 1;
             }
+
             RenderFlightSeats();
             if (DataChanged != null) DataChanged();
-            if (inspectedSeat != null)
-            {
-                lblSummary.Text += "   |   Seat " + inspectedSeat.SeatNumber + " → " + inspectedSeat.SeatStatus;
-            }
         }
 
         private void ReleaseAllLocks()
         {
             FlightInfo f = cboFlight.SelectedItem as FlightInfo;
-            if (f == null) return;
-            foreach (SeatInfo s in f.Seats.Where(x => x.SeatStatus == "Locked"))
+            if (f == null || f.Seats == null) return;
+            foreach (SeatInfo s in f.Seats)
             {
                 s.SeatStatus = "Available";
                 s.LockedBy = null;
                 s.LockedUntil = null;
             }
+            inspectedSeat = null;
             RenderFlightSeats();
             if (DataChanged != null) DataChanged();
         }
@@ -1062,17 +1435,18 @@ namespace AeroEase
                     string seatCode = p.AssignedSeat != null ? p.AssignedSeat.SeatNumber : "-";
                     string routeInfo = b.Flight.FlightNumber + " (" + b.Flight.Route + ")";
                     string docInfo = p.DocumentType + " " + p.DocumentNumber;
+                    string tktDisplay = string.IsNullOrWhiteSpace(p.TicketNumber) ? "Pending" : p.TicketNumber;
 
                     bool match = string.IsNullOrEmpty(q)
                         || p.FullName.ToLower().Contains(q)
                         || b.PnrCode.ToLower().Contains(q)
-                        || (p.TicketNumber ?? "").ToLower().Contains(q)
+                        || tktDisplay.ToLower().Contains(q)
                         || routeInfo.ToLower().Contains(q);
 
                     if (match)
                     {
                         dgv.Rows.Add(
-                            p.TicketNumber,
+                            tktDisplay,
                             b.PnrCode,
                             p.FullName,
                             p.PassengerType,
@@ -1090,11 +1464,13 @@ namespace AeroEase
     {
         public event Action DataChanged;
 
+        private readonly string adminActor;
         private readonly DataGridView dgv = new DataGridView();
         private readonly Label lblDetail = new Label();
 
-        public AdminReservationsView()
+        public AdminReservationsView(string adminName = "Admin")
         {
+            adminActor = string.IsNullOrWhiteSpace(adminName) ? "Admin" : adminName;
             Font = new Font("Segoe UI", 9.5F);
             BackColor = UiKit.Bg;
             Dock = DockStyle.Fill;
@@ -1120,12 +1496,12 @@ namespace AeroEase
                 using (Pen p = new Pen(UiKit.Border))
                     e.Graphics.DrawLine(p, 0, 0, pnlBottom.Width, 0);
             };
-            pnlBottom.Controls.Add(UiKit.MakeLabel("Admin Reservation Action", 11F, FontStyle.Bold, UiKit.Navy, 24, 10));
+            pnlBottom.Controls.Add(UiKit.MakeLabel("Admin Reservation Confirmation", 11F, FontStyle.Bold, UiKit.Navy, 24, 10));
             lblDetail.Font = new Font("Segoe UI", 9.5F);
             lblDetail.ForeColor = UiKit.TextMuted;
             lblDetail.Location = new Point(24, 38);
             lblDetail.Size = new Size(640, 76);
-            lblDetail.Text = "Select a reservation row to confirm or cancel.";
+            lblDetail.Text = "Select a reservation row to confirm and issue tickets or cancel.";
 
             Button btnConfirm = UiKit.MakeButton("Confirm Booking", 0, 38, 165, 38, true);
             Button btnCancel = UiKit.MakeButton("Cancel Booking", 0, 38, 155, 38, false);
@@ -1176,7 +1552,8 @@ namespace AeroEase
         {
             BookingInfo b = Selected();
             if (b == null) return;
-            string names = string.Join(", ", b.Passengers.Select(p => p.FullName + " (" + p.TicketNumber + ")").ToArray());
+            string names = string.Join(", ", b.Passengers.Select(p =>
+                p.FullName + (string.IsNullOrWhiteSpace(p.TicketNumber) ? " (Pending Ticket)" : " (" + p.TicketNumber + ")")).ToArray());
             lblDetail.Text =
                 "PNR: " + b.PnrCode + "   •   Status: " + b.ReservationStatus + "   •   Payment: " + b.PaymentStatus + "\r\n" +
                 "Passengers & Tickets: " + names;
@@ -1186,7 +1563,7 @@ namespace AeroEase
         {
             BookingInfo b = Selected();
             if (b == null) return;
-            AdminStoreHelper.ApplyBookingStatus(b, status);
+            AdminStoreHelper.ApplyBookingStatus(b, status, adminActor);
             RefreshData();
             if (DataChanged != null) DataChanged();
             MessageBox.Show("Reservation " + b.PnrCode + " is now " + status + ".", "Reservation Updated", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1332,6 +1709,7 @@ namespace AeroEase
 
                 int paxCount = fBookings.Sum(b => b.Passengers.Count);
                 int bookedSeats = f.Seats.Count(s => s.SeatStatus == "Booked");
+                int totalSeats = f.Seats != null && f.Seats.Count > 0 ? f.Seats.Count : PassengerStore.TotalSeats;
                 decimal rev = fBookings
                     .Where(b => string.Equals(b.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
                     .Sum(b => b.Fare.Total);
@@ -1341,7 +1719,7 @@ namespace AeroEase
                     f.Origin.City + " → " + f.Destination.City,
                     fBookings.Count,
                     paxCount,
-                    bookedSeats + "/" + PassengerStore.TotalSeats,
+                    bookedSeats + "/" + totalSeats,
                     PassengerStore.Money(rev));
             }
         }

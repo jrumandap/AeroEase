@@ -1,5 +1,6 @@
 using System;
 using System.Windows.Forms;
+using QuestPDF.Infrastructure;
 
 namespace AeroEase
 {
@@ -8,6 +9,7 @@ namespace AeroEase
         [STAThread]
         static void Main()
         {
+            QuestPDF.Settings.License = LicenseType.Community;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new Home());
