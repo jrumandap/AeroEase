@@ -9,6 +9,8 @@ namespace AeroEase
 {
     public partial class Login : Form
     {
+        private const string DbConnectionString = "Host=localhost;Port=5432;Database=aeroease_db;Username=postgres;Password=1234;";
+
         private readonly Color LeftPanelBg = Color.FromArgb(30, 46, 68);
         private readonly Color SurfaceWhite = Color.White;
         private readonly Color TextDark = Color.FromArgb(17, 24, 39);
@@ -380,76 +382,71 @@ namespace AeroEase
                 return;
             }
 
-            const string adminQuery = "SELECT password, is_active FROM admins WHERE username = @username LIMIT 1";
-            const string clientQuery = "SELECT password, account_status FROM clients WHERE username = @username LIMIT 1";
+            string adminQuery = "SELECT password, role FROM admins WHERE username = @username LIMIT 1";
+            string clientQuery = "SELECT password, role FROM clients WHERE username = @username LIMIT 1";
 
             try
             {
-                using (NpgsqlConnection conn = DbConfig.CreateConnection())
+                using (NpgsqlConnection conn = new NpgsqlConnection(DbConnectionString))
                 {
                     conn.Open();
+
+                    string dbPassword = null;
+                    string role = null;
+                    bool found = false;
 
                     using (NpgsqlCommand adminCmd = new NpgsqlCommand(adminQuery, conn))
                     {
                         adminCmd.Parameters.AddWithValue("@username", username);
-
                         using (NpgsqlDataReader reader = adminCmd.ExecuteReader())
                         {
                             if (reader.Read())
                             {
-                                bool isActive = reader["is_active"] != DBNull.Value && Convert.ToBoolean(reader["is_active"]);
-                                if (!isActive)
-                                {
-                                    MessageBox.Show("This administrator account is inactive.", "AeroEase Login",
-                                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                    return;
-                                }
-
-                                string dbPassword = reader["password"] == DBNull.Value ? string.Empty : reader["password"].ToString();
-                                if (password != dbPassword)
-                                {
-                                    MessageBox.Show("Invalid password.", "AeroEase Login",
-                                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                                    return;
-                                }
-
-                                OpenAdmin(username);
-                                return;
+                                found = true;
+                                dbPassword = reader["password"] == DBNull.Value ? string.Empty : reader["password"].ToString();
+                                role = reader["role"] == DBNull.Value ? "admin" : reader["role"].ToString();
                             }
                         }
                     }
 
-                    using (NpgsqlCommand clientCmd = new NpgsqlCommand(clientQuery, conn))
+                    if (!found)
                     {
-                        clientCmd.Parameters.AddWithValue("@username", username);
-
-                        using (NpgsqlDataReader reader = clientCmd.ExecuteReader())
+                        using (NpgsqlCommand clientCmd = new NpgsqlCommand(clientQuery, conn))
                         {
-                            if (!reader.Read())
+                            clientCmd.Parameters.AddWithValue("@username", username);
+                            using (NpgsqlDataReader reader = clientCmd.ExecuteReader())
                             {
-                                MessageBox.Show("No account found. Register first.", "AeroEase Login",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                return;
+                                if (reader.Read())
+                                {
+                                    found = true;
+                                    dbPassword = reader["password"] == DBNull.Value ? string.Empty : reader["password"].ToString();
+                                    role = reader["role"] == DBNull.Value ? "client" : reader["role"].ToString();
+                                }
                             }
-
-                            string accountStatus = reader["account_status"] == DBNull.Value ? "Active" : reader["account_status"].ToString();
-                            if (!string.Equals(accountStatus, "Active", StringComparison.OrdinalIgnoreCase))
-                            {
-                                MessageBox.Show($"This account is currently {accountStatus}.", "AeroEase Login",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                return;
-                            }
-
-                            string dbPassword = reader["password"] == DBNull.Value ? string.Empty : reader["password"].ToString();
-                            if (password != dbPassword)
-                            {
-                                MessageBox.Show("Invalid password.", "AeroEase Login",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-                                return;
-                            }
-
-                            OpenPassanger(username);
                         }
+                    }
+
+                    if (!found)
+                    {
+                        MessageBox.Show("No account found. Register first.", "AeroEase Login",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    if (password != dbPassword)
+                    {
+                        MessageBox.Show("Invalid password.", "AeroEase Login",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+
+                    if (string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        OpenAdmin(username);
+                    }
+                    else
+                    {
+                        OpenPassanger(username);
                     }
                 }
             }
