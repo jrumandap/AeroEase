@@ -10,6 +10,8 @@ namespace AeroEase
 {
     public partial class Register : Form
     {
+        private const string DbConnectionString = "Host=localhost;Port=5432;Database=aeroease_db;Username=postgres;Password=1234;";
+
         private readonly Color LeftPanelBg = Color.FromArgb(30, 46, 68);
         private readonly Color SurfaceWhite = Color.White;
         private readonly Color TextDark = Color.FromArgb(17, 24, 39);
@@ -691,14 +693,15 @@ namespace AeroEase
             }
 
             string contactNumber = string.IsNullOrEmpty(contactDigits) ? null : "+639" + contactDigits;
+            string role = "client";
 
             string insertSql = @"INSERT INTO clients
-                (first_name, last_name, username, email, contact_number, password, account_status)
-                VALUES (@first_name, @last_name, @username, @email, @contact_number, @password, 'Active')";
+                (first_name, last_name, username, email, contact_number, password, role)
+                VALUES (@first_name, @last_name, @username, @email, @contact_number, @password, @role)";
 
             try
             {
-                using (NpgsqlConnection conn = DbConfig.CreateConnection())
+                using (NpgsqlConnection conn = new NpgsqlConnection(DbConnectionString))
                 {
                     conn.Open();
                     using (NpgsqlCommand cmd = new NpgsqlCommand(insertSql, conn))
@@ -709,23 +712,19 @@ namespace AeroEase
                         cmd.Parameters.AddWithValue("@email", email);
                         cmd.Parameters.AddWithValue("@contact_number", contactNumber == null ? (object)DBNull.Value : contactNumber);
                         cmd.Parameters.AddWithValue("@password", password);
+                        cmd.Parameters.AddWithValue("@role", role);
 
                         cmd.ExecuteNonQuery();
                     }
                 }
 
                 MessageBox.Show(
-                    $"Passenger account created for {firstName} {lastName}! Please log in to continue.",
+                    $"Client account created for {firstName} {lastName}! Please log in to continue.",
                     "AeroEase Register",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
 
                 OpenLogin();
-            }
-            catch (PostgresException ex) when (ex.SqlState == "23505")
-            {
-                MessageBox.Show("That username or email is already registered.", "AeroEase Register",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (NpgsqlException ex)
             {
