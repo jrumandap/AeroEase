@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using Npgsql;
 
 namespace AeroEase
 {
@@ -280,7 +281,7 @@ namespace AeroEase
         public decimal BaseFare { get; set; }
         public string Status { get; set; }
         public string Aircraft { get; set; }
-        public List<SeatInfo> Seats { get; set; }
+        public List<SeatInfo> Seats { get; set; } = new List<SeatInfo>();
 
         public int AvailableSeats { get { return Seats.Count(s => s.SeatStatus == "Available"); } }
         public string Route { get { return Origin.Code + " → " + Destination.Code; } }
@@ -372,11 +373,19 @@ namespace AeroEase
         public DateTime? ApprovedAt { get; set; }
         public string Username { get; set; }
         public FlightInfo Flight { get; set; }
+<<<<<<< HEAD
         public FlightInfo ReturnFlight { get; set; }
         public bool IsRoundTrip { get; set; }
         public List<SeatInfo> ReservedSeats { get; set; }
         public List<PassengerInfo> Passengers { get; set; }
         public FareBreakdown Fare { get; set; }
+=======
+        public bool IsVipRoomBooking { get; set; }
+        public int VipRoomNumber { get; set; }
+        public List<SeatInfo> ReservedSeats { get; set; } = new List<SeatInfo>();
+        public List<PassengerInfo> Passengers { get; set; } = new List<PassengerInfo>();
+        public FareBreakdown Fare { get; set; } = new FareBreakdown();
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
         public string PaymentMethod { get; set; }
         public string PaymentReference { get; set; }
         public string PaymentStatus { get; set; }
@@ -399,6 +408,11 @@ namespace AeroEase
         {
             get
             {
+<<<<<<< HEAD
+=======
+                if (IsVipRoomBooking)
+                    return "VIP Room " + VipRoomNumber + " (6 Seats: " + string.Join(", ", ReservedSeats.Select(s => s.SeatNumber).ToArray()) + ")";
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
                 return string.Join(", ", Passengers.Where(p => p.AssignedSeat != null).Select(p => p.AssignedSeat.SeatNumber).ToArray());
             }
         }
@@ -422,10 +436,8 @@ namespace AeroEase
         public const string PromoCode = "HELLOWORLD";
 
         private static readonly Random rng = new Random();
-        private static int nextReservationId = 1;
-        private static int nextTicketSeq = 1;
-        private static readonly Dictionary<string, UserProfileInfo> profiles = new Dictionary<string, UserProfileInfo>(StringComparer.OrdinalIgnoreCase);
 
+<<<<<<< HEAD
         public static List<AirportInfo> Airports { get; private set; }
         public static List<FlightInfo> Flights { get; private set; }
         public static List<BookingInfo> Bookings { get; private set; }
@@ -441,43 +453,35 @@ namespace AeroEase
         }
 
         static PassengerStore()
+=======
+        public static List<AirportInfo> Airports
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
         {
-            Airports = new List<AirportInfo>
-            {
-                new AirportInfo { Code = "MNL", City = "Manila",    Name = "Ninoy Aquino Intl" },
-                new AirportInfo { Code = "MPH", City = "Boracay",   Name = "Godofredo P. Ramos (Caticlan)" },
-                new AirportInfo { Code = "CEB", City = "Cebu",      Name = "Mactan-Cebu Intl" },
-                new AirportInfo { Code = "DVO", City = "Davao",     Name = "Francisco Bangoy Intl" },
-                new AirportInfo { Code = "ILO", City = "Iloilo",    Name = "Iloilo Intl" },
-                new AirportInfo { Code = "TPE", City = "Taipei",    Name = "Taoyuan Intl" },
-                new AirportInfo { Code = "SIN", City = "Singapore", Name = "Changi" },
-                new AirportInfo { Code = "HKG", City = "Hong Kong", Name = "Hong Kong Intl" }
-            };
+            get { return LoadAirports(); }
+        }
 
-            Bookings = new List<BookingInfo>();
-            Flights = new List<FlightInfo>();
+        public static List<FlightInfo> Flights
+        {
+            get { return LoadFlightsWithSeats(); }
+        }
 
-            object[][] seed =
-            {
-                new object[] { "MNL", "MPH", 1, 7,  65,  2450m,  "Airbus A320" },
-                new object[] { "MNL", "MPH", 2, 11, 65,  2650m,  "Airbus A320" },
-                new object[] { "MPH", "MNL", 3, 15, 65,  2500m,  "Airbus A320" },
-                new object[] { "MNL", "CEB", 1, 6,  80,  2500m,  "Airbus A320" },
-                new object[] { "MNL", "CEB", 2, 14, 80,  2300m,  "Airbus A320" },
-                new object[] { "CEB", "MNL", 2, 9,  80,  2400m,  "Airbus A320" },
-                new object[] { "MNL", "DVO", 1, 8,  120, 3200m,  "Airbus A321" },
-                new object[] { "MNL", "ILO", 3, 7,  70,  2100m,  "ATR 72" },
-                new object[] { "MNL", "TPE", 4, 10, 135, 7800m,  "Airbus A330" },
-                new object[] { "MNL", "SIN", 5, 13, 225, 9500m,  "Airbus A330" },
-                new object[] { "MNL", "HKG", 6, 16, 130, 8200m,  "Airbus A321" }
-            };
+        public static List<BookingInfo> Bookings
+        {
+            get { return LoadBookings(null); }
+        }
 
-            int id = 1;
-            foreach (object[] s in seed)
+        public static List<AirportInfo> LoadAirports()
+        {
+            List<AirportInfo> result = new List<AirportInfo>();
+            const string sql = "SELECT code, city, name FROM airports ORDER BY airport_id;";
+
+            using (var conn = DbConfig.CreateConnection())
             {
-                DateTime dep = DateTime.Today.AddDays((int)s[2]).AddHours((int)s[3]);
-                FlightInfo f = new FlightInfo
+                conn.Open();
+                using (var cmd = new NpgsqlCommand(sql, conn))
+                using (var reader = cmd.ExecuteReader())
                 {
+<<<<<<< HEAD
                     FlightId = id,
                     FlightNumber = "AE" + (100 + id * 7),
                     Airline = "AeroEase Airlines",
@@ -492,7 +496,111 @@ namespace AeroEase
                 };
                 Flights.Add(f);
                 id++;
+=======
+                    while (reader.Read())
+                    {
+                        result.Add(new AirportInfo
+                        {
+                            Code = reader.GetString(0),
+                            City = reader.GetString(1),
+                            Name = reader.GetString(2)
+                        });
+                    }
+                }
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
             }
+            return result;
+        }
+
+        public static List<FlightInfo> LoadFlightsWithSeats()
+        {
+            Dictionary<string, AirportInfo> airportMap = LoadAirports()
+                .ToDictionary(a => a.Code, StringComparer.OrdinalIgnoreCase);
+
+            List<FlightInfo> flights = new List<FlightInfo>();
+            Dictionary<int, FlightInfo> flightById = new Dictionary<int, FlightInfo>();
+
+            const string flightSql = @"
+        SELECT flight_id, flight_number, origin_code, destination_code,
+               departure, arrival, base_fare, aircraft, status
+        FROM flights
+        ORDER BY departure ASC, flight_id ASC;";
+
+            using (var conn = DbConfig.CreateConnection())
+            {
+                conn.Open();
+
+                using (var releaseCmd = new NpgsqlCommand(@"
+            UPDATE seats
+            SET seat_status = 'Available', locked_by = NULL, locked_until = NULL
+            WHERE seat_status = 'Locked' AND locked_until IS NOT NULL AND locked_until < CURRENT_TIMESTAMP;", conn))
+                {
+                    releaseCmd.ExecuteNonQuery();
+                }
+
+                using (var cmd = new NpgsqlCommand(flightSql, conn))
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        int id = reader.GetInt32(0);
+                        string origCode = reader.GetString(2);
+                        string destCode = reader.GetString(3);
+
+                        AirportInfo orig = airportMap.TryGetValue(origCode, out var o)
+                            ? o : new AirportInfo { Code = origCode, City = origCode, Name = origCode };
+                        AirportInfo dest = airportMap.TryGetValue(destCode, out var d)
+                            ? d : new AirportInfo { Code = destCode, City = destCode, Name = destCode };
+
+                        FlightInfo f = new FlightInfo
+                        {
+                            FlightId = id,
+                            FlightNumber = reader.GetString(1),
+                            Origin = orig,
+                            Destination = dest,
+                            Departure = reader.GetDateTime(4),
+                            Arrival = reader.GetDateTime(5),
+                            BaseFare = reader.GetDecimal(6),
+                            Aircraft = reader.GetString(7),
+                            Status = reader.GetString(8),
+                            Seats = new List<SeatInfo>()
+                        };
+                        flights.Add(f);
+                        flightById[id] = f;
+                    }
+                }
+
+                const string seatSql = @"
+            SELECT seat_id, flight_id, seat_number, seat_class, room, row_num, col_num,
+                   seat_status, locked_by, locked_until
+            FROM seats
+            ORDER BY seat_id ASC;";
+
+                using (var scmd = new NpgsqlCommand(seatSql, conn))
+                using (var sreader = scmd.ExecuteReader())
+                {
+                    while (sreader.Read())
+                    {
+                        int fid = sreader.GetInt32(1);
+                        if (!flightById.TryGetValue(fid, out FlightInfo targetFlight)) continue;
+
+                        targetFlight.Seats.Add(new SeatInfo
+                        {
+                            SeatId = sreader.GetInt32(0),
+                            SeatNumber = sreader.GetString(2),
+                            SeatClass = sreader.GetString(3),
+                            Room = sreader.GetInt32(4),
+                            Row = sreader.GetInt32(5),
+                            Col = sreader.GetInt32(6),
+                            SeatStatus = sreader.GetString(7),
+                            LockedBy = sreader.IsDBNull(8) ? null : sreader.GetString(8),
+                            LockedUntil = sreader.IsDBNull(9) ? (DateTime?)null : sreader.GetDateTime(9)
+                        });
+                    }
+                }
+            }
+
+            return flights;
         }
 
         public static string FormatIdAutoDash(string docType, string rawInput)
@@ -622,11 +730,27 @@ namespace AeroEase
 
         public static UserProfileInfo GetProfile(string username)
         {
-            UserProfileInfo p;
-            if (!profiles.TryGetValue(username, out p))
+            const string sql = @"
+        SELECT c.username,
+               COALESCE(pp.first_name, c.first_name) AS first_name,
+               COALESCE(pp.last_name, c.last_name) AS last_name,
+               COALESCE(pp.email, c.email) AS email,
+               COALESCE(pp.phone, c.contact_number, '') AS phone,
+               COALESCE(pp.nationality, 'Filipino') AS nationality,
+               COALESCE(pp.document_type, 'Passport') AS document_type,
+               COALESCE(pp.document_number, '') AS document_number,
+               COALESCE(pp.date_of_birth, CURRENT_DATE - INTERVAL '24 years') AS date_of_birth
+        FROM clients c
+        LEFT JOIN passenger_profiles pp ON pp.client_id = c.client_id
+        WHERE LOWER(c.username) = LOWER(@username)
+        LIMIT 1;";
+
+            using (var conn = DbConfig.CreateConnection())
             {
-                p = new UserProfileInfo
+                conn.Open();
+                using (var cmd = new NpgsqlCommand(sql, conn))
                 {
+<<<<<<< HEAD
                     Username = username,
                     FirstName = "Juan",
                     MiddleName = "",
@@ -640,12 +764,47 @@ namespace AeroEase
                     DateOfBirth = DateTime.Today.AddYears(-24)
                 };
                 profiles[username] = p;
+=======
+                    cmd.Parameters.AddWithValue("@username", username);
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        if (reader.Read())
+                        {
+                            return new UserProfileInfo
+                            {
+                                Username = reader.GetString(0),
+                                FirstName = reader.GetString(1),
+                                LastName = reader.GetString(2),
+                                Email = reader.GetString(3),
+                                Phone = reader.GetString(4),
+                                Nationality = reader.GetString(5),
+                                DocumentType = reader.GetString(6),
+                                DocumentNumber = reader.GetString(7),
+                                DateOfBirth = reader.GetDateTime(8)
+                            };
+                        }
+                    }
+                }
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
             }
-            return p;
+
+            return new UserProfileInfo
+            {
+                Username = username,
+                FirstName = username,
+                LastName = "Passenger",
+                Email = "",
+                Phone = "",
+                Nationality = "Filipino",
+                DocumentType = "Passport",
+                DocumentNumber = "",
+                DateOfBirth = DateTime.Today.AddYears(-24)
+            };
         }
 
-        private static List<SeatInfo> BuildSeats(int flightId)
+        public static void SaveProfile(UserProfileInfo profile)
         {
+<<<<<<< HEAD
             Random r = new Random(flightId * 37);
             List<SeatInfo> seats = new List<SeatInfo>();
             int seatId = flightId * 1000;
@@ -686,11 +845,55 @@ namespace AeroEase
                 }
             }
             return seats;
+=======
+            const string sql = @"
+        WITH client_row AS (
+            SELECT client_id, username
+            FROM clients
+            WHERE LOWER(username) = LOWER(@username)
+            LIMIT 1
+        )
+        INSERT INTO passenger_profiles (
+            client_id, username, first_name, last_name, email, phone,
+            nationality, document_type, document_number, date_of_birth, updated_at
+        )
+        SELECT client_id, username, @first_name, @last_name, @email, @phone,
+               @nationality, @document_type, @document_number, @date_of_birth, CURRENT_TIMESTAMP
+        FROM client_row
+        ON CONFLICT (client_id) DO UPDATE SET
+            first_name = EXCLUDED.first_name,
+            last_name = EXCLUDED.last_name,
+            email = EXCLUDED.email,
+            phone = EXCLUDED.phone,
+            nationality = EXCLUDED.nationality,
+            document_type = EXCLUDED.document_type,
+            document_number = EXCLUDED.document_number,
+            date_of_birth = EXCLUDED.date_of_birth,
+            updated_at = CURRENT_TIMESTAMP;";
+
+            using (var conn = DbConfig.CreateConnection())
+            {
+                conn.Open();
+                using (var cmd = new NpgsqlCommand(sql, conn))
+                {
+                    cmd.Parameters.AddWithValue("@username", profile.Username);
+                    cmd.Parameters.AddWithValue("@first_name", profile.FirstName);
+                    cmd.Parameters.AddWithValue("@last_name", profile.LastName);
+                    cmd.Parameters.AddWithValue("@email", (object)profile.Email ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@phone", (object)profile.Phone ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@nationality", profile.Nationality);
+                    cmd.Parameters.AddWithValue("@document_type", profile.DocumentType);
+                    cmd.Parameters.AddWithValue("@document_number", profile.DocumentNumber);
+                    cmd.Parameters.AddWithValue("@date_of_birth", profile.DateOfBirth.Date);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
         }
 
         public static List<FlightInfo> SearchFlights(AirportInfo origin, AirportInfo destination, DateTime? date)
         {
-            return Flights
+            return LoadFlightsWithSeats()
                 .Where(f => f.Status == "Scheduled" && f.Departure > DateTime.Now)
                 .Where(f => origin == null || f.Origin.Code == origin.Code)
                 .Where(f => destination == null || f.Destination.Code == destination.Code)
@@ -701,27 +904,127 @@ namespace AeroEase
 
         public static bool TryLockSeat(SeatInfo seat, string user)
         {
-            bool expired = seat.SeatStatus == "Locked" && seat.LockedUntil.HasValue && seat.LockedUntil.Value < DateTime.Now;
-            if (seat.SeatStatus == "Available" || expired || (seat.SeatStatus == "Locked" && seat.LockedBy == user))
+            if (seat == null) return false;
+            DateTime lockUntil = DateTime.Now.AddMinutes(10);
+
+            const string sql = @"
+        UPDATE seats
+        SET seat_status = 'Locked', locked_by = @user, locked_until = @locked_until
+        WHERE seat_id = @seat_id
+          AND (
+              seat_status = 'Available'
+              OR (seat_status = 'Locked' AND locked_by = @user)
+              OR (seat_status = 'Locked' AND locked_until IS NOT NULL AND locked_until < CURRENT_TIMESTAMP)
+          );";
+
+            using (var conn = DbConfig.CreateConnection())
             {
-                seat.SeatStatus = "Locked";
-                seat.LockedBy = user;
-                seat.LockedUntil = DateTime.Now.AddMinutes(10);
-                return true;
+                conn.Open();
+                using (var cmd = new NpgsqlCommand(sql, conn))
+                {
+                    cmd.Parameters.AddWithValue("@seat_id", seat.SeatId);
+                    cmd.Parameters.AddWithValue("@user", user);
+                    cmd.Parameters.AddWithValue("@locked_until", lockUntil);
+                    int rows = cmd.ExecuteNonQuery();
+                    if (rows > 0)
+                    {
+                        seat.SeatStatus = "Locked";
+                        seat.LockedBy = user;
+                        seat.LockedUntil = lockUntil;
+                        return true;
+                    }
+                }
             }
             return false;
         }
 
-        public static void UnlockSeat(SeatInfo seat)
+<<<<<<< HEAD
+=======
+        public static bool TryLockVipRoom(FlightInfo flight, int roomNumber, string user, out List<SeatInfo> roomSeats)
         {
-            if (seat != null && seat.SeatStatus == "Locked")
+            roomSeats = flight.Seats.Where(s => s.Room == roomNumber).OrderBy(s => s.Col).ToList();
+            if (roomSeats.Count == 0) return false;
+
+            DateTime lockUntil = DateTime.Now.AddMinutes(10);
+
+            using (var conn = DbConfig.CreateConnection())
             {
-                seat.SeatStatus = "Available";
-                seat.LockedBy = null;
-                seat.LockedUntil = null;
+                conn.Open();
+                using (var tx = conn.BeginTransaction())
+                {
+                    const string checkSql = @"
+                SELECT COUNT(*)
+                FROM seats
+                WHERE flight_id = @flight_id AND room = @room
+                  AND NOT (
+                      seat_status = 'Available'
+                      OR (seat_status = 'Locked' AND locked_by = @user)
+                      OR (seat_status = 'Locked' AND locked_until IS NOT NULL AND locked_until < CURRENT_TIMESTAMP)
+                  );";
+
+                    using (var checkCmd = new NpgsqlCommand(checkSql, conn, tx))
+                    {
+                        checkCmd.Parameters.AddWithValue("@flight_id", flight.FlightId);
+                        checkCmd.Parameters.AddWithValue("@room", roomNumber);
+                        checkCmd.Parameters.AddWithValue("@user", user);
+                        long blockedCount = (long)checkCmd.ExecuteScalar();
+                        if (blockedCount > 0)
+                        {
+                            tx.Rollback();
+                            return false;
+                        }
+                    }
+
+                    const string lockSql = @"
+                UPDATE seats
+                SET seat_status = 'Locked', locked_by = @user, locked_until = @locked_until
+                WHERE flight_id = @flight_id AND room = @room;";
+
+                    using (var lockCmd = new NpgsqlCommand(lockSql, conn, tx))
+                    {
+                        lockCmd.Parameters.AddWithValue("@flight_id", flight.FlightId);
+                        lockCmd.Parameters.AddWithValue("@room", roomNumber);
+                        lockCmd.Parameters.AddWithValue("@user", user);
+                        lockCmd.Parameters.AddWithValue("@locked_until", lockUntil);
+                        lockCmd.ExecuteNonQuery();
+                    }
+
+                    tx.Commit();
+                }
             }
+
+            foreach (SeatInfo s in roomSeats)
+            {
+                s.SeatStatus = "Locked";
+                s.LockedBy = user;
+                s.LockedUntil = lockUntil;
+            }
+            return true;
         }
 
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
+        public static void UnlockSeat(SeatInfo seat)
+        {
+            if (seat == null) return;
+            const string sql = @"
+        UPDATE seats
+        SET seat_status = 'Available', locked_by = NULL, locked_until = NULL
+        WHERE seat_id = @seat_id AND seat_status = 'Locked';";
+
+            using (var conn = DbConfig.CreateConnection())
+            {
+                conn.Open();
+                using (var cmd = new NpgsqlCommand(sql, conn))
+                {
+                    cmd.Parameters.AddWithValue("@seat_id", seat.SeatId);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+
+            seat.SeatStatus = "Available";
+            seat.LockedBy = null;
+            seat.LockedUntil = null;
+        }
         public static void UnlockSeats(IEnumerable<SeatInfo> seats)
         {
             if (seats == null) return;
@@ -832,13 +1135,11 @@ namespace AeroEase
             List<SeatInfo> reservedSeats, List<PassengerInfo> passengers, FareBreakdown fare,
             string method, string reference, string proofPath)
         {
-            foreach (SeatInfo seat in reservedSeats)
-            {
-                seat.SeatStatus = "Booked";
-                seat.LockedBy = null;
-                seat.LockedUntil = null;
-            }
+            DateTime now = DateTime.Now;
+            string dateTag = now.ToString("yyMMdd");
+            string pnr = GenerateUniquePnr();
 
+<<<<<<< HEAD
             int resId = nextReservationId++;
             DateTime now = DateTime.Now;
             string dateTag = now.ToString("yyMMdd");
@@ -909,21 +1210,310 @@ namespace AeroEase
         }
 
         private static string GeneratePnr()
+=======
+            using (var conn = DbConfig.CreateConnection())
+            {
+                conn.Open();
+                using (var tx = conn.BeginTransaction())
+                {
+                    int clientId;
+                    string dbUsername;
+                    const string getClientSql = "SELECT client_id, username FROM clients WHERE LOWER(username) = LOWER(@username) LIMIT 1;";
+                    using (var ccmd = new NpgsqlCommand(getClientSql, conn, tx))
+                    {
+                        ccmd.Parameters.AddWithValue("@username", user);
+                        using (var creader = ccmd.ExecuteReader())
+                        {
+                            if (!creader.Read())
+                                throw new InvalidOperationException($"Client account '{user}' was not found in the database.");
+                            clientId = creader.GetInt32(0);
+                            dbUsername = creader.GetString(1);
+                        }
+                    }
+
+                    foreach (SeatInfo seat in reservedSeats)
+                    {
+                        const string bookSeatSql = @"
+                    UPDATE seats
+                    SET seat_status = 'Booked', locked_by = NULL, locked_until = NULL
+                    WHERE seat_id = @seat_id
+                      AND (seat_status = 'Available' OR (seat_status = 'Locked' AND locked_by = @user));";
+                        using (var bscmd = new NpgsqlCommand(bookSeatSql, conn, tx))
+                        {
+                            bscmd.Parameters.AddWithValue("@seat_id", seat.SeatId);
+                            bscmd.Parameters.AddWithValue("@user", dbUsername);
+                            if (bscmd.ExecuteNonQuery() == 0)
+                                throw new InvalidOperationException($"Seat {seat.SeatNumber} is no longer available.");
+                        }
+                        seat.SeatStatus = "Booked";
+                        seat.LockedBy = null;
+                        seat.LockedUntil = null;
+                    }
+
+                    int reservationId;
+                    string receiptNo = "RCP-" + dateTag + "-" + rng.Next(1000, 9999);
+
+                    const string insertBookingSql = @"
+                INSERT INTO bookings (
+                    pnr_code, booking_date, reservation_status, client_id, username, flight_id,
+                    is_vip_room_booking, vip_room_number, base_amount, child_discount,
+                    taxes, fees, promo_discount, total_amount, payment_method,
+                    payment_reference, payment_status, receipt_number, paid_at
+                )
+                VALUES (
+                    @pnr_code, @booking_date, 'Confirmed', @client_id, @username, @flight_id,
+                    @is_vip, @vip_room, @base_amount, @child_discount,
+                    @taxes, @fees, @promo_discount, @total_amount, @payment_method,
+                    @payment_reference, 'Paid', @receipt_number, @paid_at
+                )
+                RETURNING reservation_id;";
+
+                    using (var bcmd = new NpgsqlCommand(insertBookingSql, conn, tx))
+                    {
+                        bcmd.Parameters.AddWithValue("@pnr_code", pnr);
+                        bcmd.Parameters.AddWithValue("@booking_date", now);
+                        bcmd.Parameters.AddWithValue("@client_id", clientId);
+                        bcmd.Parameters.AddWithValue("@username", dbUsername);
+                        bcmd.Parameters.AddWithValue("@flight_id", flight.FlightId);
+                        bcmd.Parameters.AddWithValue("@is_vip", isVipRoom);
+                        bcmd.Parameters.AddWithValue("@vip_room", vipRoomNumber);
+                        bcmd.Parameters.AddWithValue("@base_amount", fare.BaseAmount);
+                        bcmd.Parameters.AddWithValue("@child_discount", fare.ChildDiscount);
+                        bcmd.Parameters.AddWithValue("@taxes", fare.Taxes);
+                        bcmd.Parameters.AddWithValue("@fees", fare.Fees);
+                        bcmd.Parameters.AddWithValue("@promo_discount", fare.PromoDiscount);
+                        bcmd.Parameters.AddWithValue("@total_amount", fare.Total);
+                        bcmd.Parameters.AddWithValue("@payment_method", method);
+                        bcmd.Parameters.AddWithValue("@payment_reference", (object)reference ?? DBNull.Value);
+                        bcmd.Parameters.AddWithValue("@receipt_number", receiptNo);
+                        bcmd.Parameters.AddWithValue("@paid_at", now);
+
+                        reservationId = (int)bcmd.ExecuteScalar();
+                    }
+
+                    receiptNo = "RCP-" + dateTag + "-" + reservationId.ToString("D4");
+                    using (var rcmd = new NpgsqlCommand("UPDATE bookings SET receipt_number = @rcp WHERE reservation_id = @id;", conn, tx))
+                    {
+                        rcmd.Parameters.AddWithValue("@rcp", receiptNo);
+                        rcmd.Parameters.AddWithValue("@id", reservationId);
+                        rcmd.ExecuteNonQuery();
+                    }
+
+                    for (int i = 0; i < passengers.Count; i++)
+                    {
+                        PassengerInfo p = passengers[i];
+                        SeatInfo assignedSeat = i < reservedSeats.Count ? reservedSeats[i] : null;
+                        p.AssignedSeat = assignedSeat;
+                        p.TicketNumber = $"TKT-{dateTag}-{reservationId:D3}-{i + 1:D2}";
+
+                        const string insertPaxSql = @"
+                    INSERT INTO booking_passengers (
+                        reservation_id, seat_id, passenger_type, first_name, last_name,
+                        date_of_birth, nationality, document_type, document_number, ticket_number
+                    )
+                    VALUES (
+                        @reservation_id, @seat_id, @passenger_type, @first_name, @last_name,
+                        @date_of_birth, @nationality, @document_type, @document_number, @ticket_number
+                    );";
+
+                        using (var pcmd = new NpgsqlCommand(insertPaxSql, conn, tx))
+                        {
+                            pcmd.Parameters.AddWithValue("@reservation_id", reservationId);
+                            pcmd.Parameters.AddWithValue("@seat_id", assignedSeat != null ? (object)assignedSeat.SeatId : DBNull.Value);
+                            pcmd.Parameters.AddWithValue("@passenger_type", p.PassengerType);
+                            pcmd.Parameters.AddWithValue("@first_name", p.FirstName);
+                            pcmd.Parameters.AddWithValue("@last_name", p.LastName);
+                            pcmd.Parameters.AddWithValue("@date_of_birth", p.DateOfBirth.Date);
+                            pcmd.Parameters.AddWithValue("@nationality", p.Nationality);
+                            pcmd.Parameters.AddWithValue("@document_type", p.DocumentType);
+                            pcmd.Parameters.AddWithValue("@document_number", p.DocumentNumber);
+                            pcmd.Parameters.AddWithValue("@ticket_number", p.TicketNumber);
+                            pcmd.ExecuteNonQuery();
+                        }
+                    }
+
+                    tx.Commit();
+
+                    return new BookingInfo
+                    {
+                        ReservationId = reservationId,
+                        PnrCode = pnr,
+                        BookingDate = now,
+                        ReservationStatus = "Confirmed",
+                        Username = dbUsername,
+                        Flight = flight,
+                        IsVipRoomBooking = isVipRoom,
+                        VipRoomNumber = vipRoomNumber,
+                        ReservedSeats = new List<SeatInfo>(reservedSeats),
+                        Passengers = new List<PassengerInfo>(passengers),
+                        Fare = fare,
+                        PaymentMethod = method,
+                        PaymentReference = reference,
+                        PaymentStatus = "Paid",
+                        ReceiptNumber = receiptNo,
+                        PaidAt = now
+                    };
+                }
+            }
+        }
+        private static string GenerateUniquePnr()
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
         {
             const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-            string pnr;
-            do
+            using (var conn = DbConfig.CreateConnection())
             {
-                char[] buf = new char[6];
-                for (int i = 0; i < buf.Length; i++) buf[i] = chars[rng.Next(chars.Length)];
-                pnr = new string(buf);
-            } while (Bookings.Any(x => x.PnrCode == pnr));
-            return pnr;
+                conn.Open();
+                for (int attempt = 0; attempt < 25; attempt++)
+                {
+                    char[] buf = new char[6];
+                    for (int i = 0; i < buf.Length; i++) buf[i] = chars[rng.Next(chars.Length)];
+                    string candidate = new string(buf);
+
+                    using (var cmd = new NpgsqlCommand("SELECT COUNT(*) FROM bookings WHERE pnr_code = @pnr;", conn))
+                    {
+                        cmd.Parameters.AddWithValue("@pnr", candidate);
+                        if ((long)cmd.ExecuteScalar() == 0) return candidate;
+                    }
+                }
+            }
+            return Guid.NewGuid().ToString("N").Substring(0, 6).ToUpper();
+        }
+
+        public static List<BookingInfo> LoadBookings(string usernameFilter)
+        {
+            List<BookingInfo> list = new List<BookingInfo>();
+            Dictionary<int, BookingInfo> byId = new Dictionary<int, BookingInfo>();
+
+            string sql = @"
+        SELECT b.reservation_id, b.pnr_code, b.booking_date, b.reservation_status, b.username,
+               b.flight_id, b.is_vip_room_booking, b.vip_room_number,
+               b.base_amount, b.child_discount, b.taxes, b.fees, b.promo_discount, b.total_amount,
+               b.payment_method, b.payment_reference, b.payment_status, b.receipt_number, b.paid_at,
+               f.flight_number, f.origin_code, ao.city, ao.name,
+               f.destination_code, ad.city, ad.name, f.departure, f.arrival, f.base_fare, f.aircraft, f.status
+        FROM bookings b
+        INNER JOIN flights f ON f.flight_id = b.flight_id
+        INNER JOIN airports ao ON ao.code = f.origin_code
+        INNER JOIN airports ad ON ad.code = f.destination_code"
+                + (string.IsNullOrWhiteSpace(usernameFilter) ? "" : " WHERE LOWER(b.username) = LOWER(@username)")
+                + " ORDER BY b.booking_date DESC, b.reservation_id DESC;";
+
+            using (var conn = DbConfig.CreateConnection())
+            {
+                conn.Open();
+
+                using (var cmd = new NpgsqlCommand(sql, conn))
+                {
+                    if (!string.IsNullOrWhiteSpace(usernameFilter))
+                        cmd.Parameters.AddWithValue("@username", usernameFilter);
+
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            int resId = reader.GetInt32(0);
+                            BookingInfo b = new BookingInfo
+                            {
+                                ReservationId = resId,
+                                PnrCode = reader.GetString(1),
+                                BookingDate = reader.GetDateTime(2),
+                                ReservationStatus = reader.GetString(3),
+                                Username = reader.GetString(4),
+                                IsVipRoomBooking = reader.GetBoolean(6),
+                                VipRoomNumber = reader.GetInt32(7),
+                                Fare = new FareBreakdown
+                                {
+                                    BaseAmount = reader.GetDecimal(8),
+                                    ChildDiscount = reader.GetDecimal(9),
+                                    Taxes = reader.GetDecimal(10),
+                                    Fees = reader.GetDecimal(11),
+                                    PromoDiscount = reader.GetDecimal(12)
+                                },
+                                PaymentMethod = reader.GetString(14),
+                                PaymentReference = reader.IsDBNull(15) ? "" : reader.GetString(15),
+                                PaymentStatus = reader.GetString(16),
+                                ReceiptNumber = reader.GetString(17),
+                                PaidAt = reader.GetDateTime(18),
+                                Flight = new FlightInfo
+                                {
+                                    FlightId = reader.GetInt32(5),
+                                    FlightNumber = reader.GetString(19),
+                                    Origin = new AirportInfo { Code = reader.GetString(20), City = reader.GetString(21), Name = reader.GetString(22) },
+                                    Destination = new AirportInfo { Code = reader.GetString(23), City = reader.GetString(24), Name = reader.GetString(25) },
+                                    Departure = reader.GetDateTime(26),
+                                    Arrival = reader.GetDateTime(27),
+                                    BaseFare = reader.GetDecimal(28),
+                                    Aircraft = reader.GetString(29),
+                                    Status = reader.GetString(30)
+                                }
+                            };
+                            list.Add(b);
+                            byId[resId] = b;
+                        }
+                    }
+                }
+
+                if (byId.Count > 0)
+                {
+                    const string paxSql = @"
+                SELECT bp.reservation_id, bp.passenger_type, bp.first_name, bp.last_name,
+                       bp.date_of_birth, bp.nationality, bp.document_type, bp.document_number, bp.ticket_number,
+                       s.seat_id, s.seat_number, s.seat_class, s.room, s.row_num, s.col_num, s.seat_status
+                FROM booking_passengers bp
+                LEFT JOIN seats s ON s.seat_id = bp.seat_id
+                WHERE bp.reservation_id = ANY(@res_ids)
+                ORDER BY bp.booking_passenger_id ASC;";
+
+                    using (var pcmd = new NpgsqlCommand(paxSql, conn))
+                    {
+                        pcmd.Parameters.AddWithValue("@res_ids", byId.Keys.ToArray());
+                        using (var preader = pcmd.ExecuteReader())
+                        {
+                            while (preader.Read())
+                            {
+                                int resId = preader.GetInt32(0);
+                                if (!byId.TryGetValue(resId, out BookingInfo booking)) continue;
+
+                                SeatInfo seat = null;
+                                if (!preader.IsDBNull(9))
+                                {
+                                    seat = new SeatInfo
+                                    {
+                                        SeatId = preader.GetInt32(9),
+                                        SeatNumber = preader.GetString(10),
+                                        SeatClass = preader.GetString(11),
+                                        Room = preader.GetInt32(12),
+                                        Row = preader.GetInt32(13),
+                                        Col = preader.GetInt32(14),
+                                        SeatStatus = preader.GetString(15)
+                                    };
+                                    booking.ReservedSeats.Add(seat);
+                                }
+
+                                booking.Passengers.Add(new PassengerInfo
+                                {
+                                    PassengerType = preader.GetString(1),
+                                    FirstName = preader.GetString(2),
+                                    LastName = preader.GetString(3),
+                                    DateOfBirth = preader.GetDateTime(4),
+                                    Nationality = preader.GetString(5),
+                                    DocumentType = preader.GetString(6),
+                                    DocumentNumber = preader.GetString(7),
+                                    TicketNumber = preader.GetString(8),
+                                    AssignedSeat = seat
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            return list;
         }
 
         public static List<BookingInfo> BookingsFor(string user)
         {
-            return Bookings.Where(b => b.Username == user).OrderByDescending(b => b.BookingDate).ToList();
+            return LoadBookings(user);
         }
 
         public static string Money(decimal value) { return "₱" + value.ToString("N2"); }
@@ -1063,12 +1653,17 @@ namespace AeroEase
             cboDestination.Location = new Point(230, 38);
             cboDestination.Width = 190;
             pnlFilter.Controls.Add(UiKit.MakeLabel("To", 9F, FontStyle.Bold, UiKit.TextMuted, 230, 16));
+
             foreach (ComboBox c in new[] { cboOrigin, cboDestination })
             {
                 c.DropDownStyle = ComboBoxStyle.DropDownList;
                 UiKit.StyleInput(c);
                 c.Items.Add("Any");
-                foreach (AirportInfo a in PassengerStore.Airports) c.Items.Add(a);
+                try
+                {
+                    foreach (AirportInfo a in PassengerStore.Airports) c.Items.Add(a);
+                }
+                catch { }
                 c.SelectedIndex = 0;
             }
 
@@ -1111,7 +1706,18 @@ namespace AeroEase
             AirportInfo dest = cboDestination.SelectedItem as AirportInfo;
             DateTime? date = chkDate.Checked ? (DateTime?)dtpDate.Value.Date : null;
 
-            List<FlightInfo> results = PassengerStore.SearchFlights(origin, dest, date);
+            List<FlightInfo> results;
+            try
+            {
+                results = PassengerStore.SearchFlights(origin, dest, date);
+            }
+            catch (Exception ex)
+            {
+                dgv.Rows.Clear();
+                lblDetails.Text = "Unable to load flights from database: " + ex.Message;
+                btnReserve.Enabled = false;
+                return;
+            }
 
             dgv.Rows.Clear();
             foreach (FlightInfo f in results)
@@ -1854,13 +2460,266 @@ namespace AeroEase
                 if (available.Count > 0)
                     StartReservation(available[0]);
             }
+<<<<<<< HEAD
+=======
+            else
+            {
+                RefreshFlightDropdown();
+            }
+        }
+
+        private void RefreshFlightDropdown()
+        {
+            suppressFlightCombo = true;
+            cboFlightPicker.Items.Clear();
+            List<FlightInfo> available = PassengerStore.SearchFlights(null, null, null);
+            foreach (FlightInfo f in available) cboFlightPicker.Items.Add(f);
+            if (current != null)
+            {
+                for (int i = 0; i < cboFlightPicker.Items.Count; i++)
+                {
+                    if (((FlightInfo)cboFlightPicker.Items[i]).FlightId == current.FlightId)
+                    {
+                        cboFlightPicker.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+            suppressFlightCombo = false;
+        }
+
+        private void BuildContent()
+        {
+            Panel bannerCard = new Panel
+            {
+                Location = new Point(20, 14),
+                Size = new Size(1060, 54),
+                BackColor = UiKit.Navy
+            };
+            Label lblSelectFlight = UiKit.MakeLabel("1. Select Flight:", 10.5F, FontStyle.Bold, UiKit.GoldBright, 16, 16);
+
+            cboFlightPicker.Location = new Point(148, 13);
+            cboFlightPicker.Size = new Size(680, 30);
+            cboFlightPicker.DropDownStyle = ComboBoxStyle.DropDownList;
+            UiKit.StyleInput(cboFlightPicker);
+            cboFlightPicker.SelectedIndexChanged += (s, e) =>
+            {
+                if (suppressFlightCombo) return;
+                FlightInfo chosen = cboFlightPicker.SelectedItem as FlightInfo;
+                if (chosen != null && (current == null || chosen.FlightId != current.FlightId))
+                    StartReservation(chosen);
+            };
+
+            bannerCard.Controls.AddRange(new Control[] { lblSelectFlight, cboFlightPicker, btnBrowseFlights });
+            pnlContent.Controls.Add(bannerCard);
+
+            Panel pnlLeftCol = MakeCard(0, 0, 360, 645, "2. Passenger Quantity & 3. Passenger Info");
+
+            Panel pnlQtyBox = new Panel
+            {
+                Location = new Point(16, 42),
+                Size = new Size(328, 86),
+                BackColor = Color.FromArgb(248, 250, 252)
+            };
+            pnlQtyBox.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(p, 0, 0, pnlQtyBox.Width - 1, pnlQtyBox.Height - 1);
+            };
+
+            pnlQtyBox.Controls.Add(UiKit.MakeLabel("Adults (12+ yrs)", 8.5F, FontStyle.Bold, UiKit.TextDark, 12, 10));
+            nudAdults.Location = new Point(12, 32);
+            nudAdults.Size = new Size(85, 28);
+            nudAdults.Minimum = 1;
+            nudAdults.Maximum = 6;
+            nudAdults.Value = 2;
+            UiKit.StyleInput(nudAdults);
+
+            pnlQtyBox.Controls.Add(UiKit.MakeLabel("Children (2-11 yrs)", 8.5F, FontStyle.Bold, UiKit.TextDark, 112, 10));
+            nudChildren.Location = new Point(112, 32);
+            nudChildren.Size = new Size(85, 28);
+            nudChildren.Minimum = 0;
+            nudChildren.Maximum = 5;
+            nudChildren.Value = 3;
+            UiKit.StyleInput(nudChildren);
+
+            lblTotalPaxBadge.Location = new Point(212, 24);
+            lblTotalPaxBadge.Size = new Size(104, 42);
+            lblTotalPaxBadge.BackColor = UiKit.GoldBright;
+            lblTotalPaxBadge.ForeColor = UiKit.Navy;
+            lblTotalPaxBadge.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            lblTotalPaxBadge.TextAlign = ContentAlignment.MiddleCenter;
+            lblTotalPaxBadge.Text = "5 Passengers";
+
+            pnlQtyBox.Controls.AddRange(new Control[] { nudAdults, nudChildren, lblTotalPaxBadge });
+            pnlLeftCol.Controls.Add(pnlQtyBox);
+
+            nudAdults.ValueChanged += (s, e) => OnPassengerQuantityChanged();
+            nudChildren.ValueChanged += (s, e) => OnPassengerQuantityChanged();
+
+            pnlPaxList.Location = new Point(16, 138);
+            pnlPaxList.Size = new Size(328, 490);
+            pnlPaxList.AutoScroll = true;
+            pnlPaxList.BackColor = Color.White;
+            pnlLeftCol.Controls.Add(pnlPaxList);
+
+            Panel pnlSeatCard = MakeCard(0, 0, 410, 645, "4. Seat Selection");
+            lblSeatChosen.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            lblSeatChosen.ForeColor = UiKit.Gold;
+            lblSeatChosen.AutoSize = true;
+            lblSeatChosen.Location = new Point(16, 40);
+            lblSeatChosen.Text = "Select seats for your passengers";
+            pnlSeatCard.Controls.Add(lblSeatChosen);
+
+            pnlSeats.Location = new Point(14, 66);
+            pnlSeats.Size = new Size(382, 535);
+            pnlSeats.AutoScroll = true;
+            pnlSeats.BackColor = Color.White;
+            pnlSeats.MouseEnter += (s, e) => pnlSeats.Focus();
+            pnlSeatCard.Controls.Add(pnlSeats);
+
+            Label legend = UiKit.MakeLabel("Blue = Economy   Cream = VIP (6-Seat Suite)   Gold = Selected   Gray = Taken", 7.8F, FontStyle.Regular, UiKit.TextMuted, 14, 613);
+            pnlSeatCard.Controls.Add(legend);
+
+            Panel pnlPay = MakeCard(0, 0, 310, 645, "5. Consolidated Payment");
+            int fy = 44;
+            AddFareRow(pnlPay, "Base fare", lblBase, ref fy);
+            AddFareRow(pnlPay, "Child discount (20%)", lblChildDisc, ref fy);
+            AddFareRow(pnlPay, "Taxes (12%)", lblTaxes, ref fy);
+            AddFareRow(pnlPay, "Service fees", lblFees, ref fy);
+            AddFareRow(pnlPay, "Promo discount", lblPromoDisc, ref fy);
+
+            Panel line = new Panel { Location = new Point(16, fy), Size = new Size(276, 1), BackColor = UiKit.Border };
+            pnlPay.Controls.Add(line);
+            fy += 10;
+
+            AddFareRow(pnlPay, "TOTAL GROUP FARE", lblTotal, ref fy);
+            lblTotal.Font = new Font("Segoe UI", 12F, FontStyle.Bold);
+            lblTotal.ForeColor = UiKit.Navy;
+
+            fy += 10;
+            pnlPay.Controls.Add(UiKit.MakeLabel("Promo code (try AERO10)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 16, fy));
+            txtPromo.Location = new Point(16, fy + 20);
+            txtPromo.Width = 276;
+            UiKit.StyleInput(txtPromo);
+            txtPromo.TextChanged += (s, e) => UpdateFare();
+            pnlPay.Controls.Add(txtPromo);
+            fy += 58;
+
+            pnlPay.Controls.Add(UiKit.MakeLabel("Payment method (One payment)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 16, fy));
+            cboMethod.Location = new Point(16, fy + 20);
+            cboMethod.Width = 276;
+            cboMethod.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboMethod.Items.AddRange(new object[] { "GCash", "Maya", "Credit / Debit Card", "Online Banking" });
+            cboMethod.SelectedIndex = 0;
+            UiKit.StyleInput(cboMethod);
+            pnlPay.Controls.Add(cboMethod);
+            fy += 58;
+
+            pnlPay.Controls.Add(UiKit.MakeLabel("Account / Reference number", 8.5F, FontStyle.Bold, UiKit.TextMuted, 16, fy));
+            txtReference.Location = new Point(16, fy + 20);
+            txtReference.Width = 276;
+            UiKit.StyleInput(txtReference);
+            pnlPay.Controls.Add(txtReference);
+            fy += 66;
+
+            Button btnPay = UiKit.MakeButton("Pay & Generate Tickets", 16, fy, 276, 46, true);
+            btnPay.Click += (s, e) => ConfirmPayment();
+            Button btnCancel = UiKit.MakeButton("Reset Form", 16, fy + 56, 276, 38, false);
+            btnCancel.Click += (s, e) => CancelReservation();
+            pnlPay.Controls.Add(btnPay);
+            pnlPay.Controls.Add(btnCancel);
+
+            TableLayoutPanel layout = new TableLayoutPanel
+            {
+                ColumnCount = 3,
+                RowCount = 1,
+                Location = new Point(20, 78),
+                BackColor = UiKit.Bg
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38F));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            Panel[] cards = { pnlLeftCol, pnlSeatCard, pnlPay };
+            for (int i = 0; i < cards.Length; i++)
+            {
+                cards[i].Dock = DockStyle.Fill;
+                cards[i].Margin = new Padding(0, 0, i == cards.Length - 1 ? 0 : 14, 0);
+                layout.Controls.Add(cards[i], i, 0);
+            }
+
+            pnlContent.Controls.Add(layout);
+            pnlContent.AutoScrollMinSize = new Size(1060, 745);
+
+            Action fitLayout = () =>
+            {
+                int w = Math.Max(1020, pnlContent.ClientSize.Width - 40);
+                int h = Math.Max(645, pnlContent.ClientSize.Height - 96);
+                bannerCard.Width = w;
+                btnBrowseFlights.Left = bannerCard.Width - btnBrowseFlights.Width - 16;
+                cboFlightPicker.Width = Math.Max(300, btnBrowseFlights.Left - cboFlightPicker.Left - 14);
+                layout.Size = new Size(w, h);
+                pnlQtyBox.Width = pnlLeftCol.Width - 32;
+                lblTotalPaxBadge.Left = pnlQtyBox.Width - lblTotalPaxBadge.Width - 10;
+                pnlPaxList.Size = new Size(pnlLeftCol.Width - 32, pnlLeftCol.Height - 154);
+                pnlSeats.Size = new Size(pnlSeatCard.Width - 28, pnlSeatCard.Height - 116);
+                legend.Top = pnlSeatCard.Height - 30;
+                line.Width = pnlPay.Width - 32;
+                txtPromo.Width = pnlPay.Width - 32;
+                cboMethod.Width = pnlPay.Width - 32;
+                txtReference.Width = pnlPay.Width - 32;
+                btnPay.Width = pnlPay.Width - 32;
+                btnCancel.Width = pnlPay.Width - 32;
+            };
+            pnlContent.Resize += (s, e) => fitLayout();
+            pnlLeftCol.Resize += (s, e) => fitLayout();
+            pnlSeatCard.Resize += (s, e) => fitLayout();
+            pnlPay.Resize += (s, e) => fitLayout();
+            fitLayout();
+        }
+
+        private Panel MakeCard(int x, int y, int w, int h, string title)
+        {
+            Panel p = new Panel { Location = new Point(x, y), Size = new Size(w, h), BackColor = Color.White };
+            p.Paint += (s, e) =>
+            {
+                using (Pen pen = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+            };
+            p.Controls.Add(UiKit.MakeLabel(title, 11F, FontStyle.Bold, UiKit.Navy, 16, 12));
+            return p;
+        }
+
+        private void AddFareRow(Panel parent, string label, Label value, ref int y)
+        {
+            parent.Controls.Add(UiKit.MakeLabel(label, 9F, FontStyle.Regular, UiKit.TextMuted, 16, y));
+            value.AutoSize = false;
+            value.TextAlign = ContentAlignment.TopRight;
+            value.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            value.ForeColor = UiKit.TextDark;
+            value.Size = new Size(135, 22);
+            value.Location = new Point(155, y);
+            value.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            value.Text = "-";
+            parent.Controls.Add(value);
+            y += 28;
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
         }
 
         public void StartReservation(FlightInfo flight)
         {
             ReleaseSeats();
+<<<<<<< HEAD
             current = flight;
             selectedReturnFlight = null;
+=======
+            FlightInfo fresh = PassengerStore.Flights.FirstOrDefault(x => x.FlightId == flight.FlightId) ?? flight;
+            current = fresh;
+            isVipRoomMode = false;
+            selectedVipRoom = 0;
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
 
             nudAdults.Value = 1;
             nudChildren.Value = 0;
@@ -2061,8 +2920,7 @@ namespace AeroEase
                 foreach (Control c in new Control[] { txtFirst, txtMiddle, txtLast, dtpDob, cboGender, txtNat, cboDoc, txtDoc, txtSeniorId, txtPwdId })
                     UiKit.StyleInput(c);
 
-                PassengerFormEntry prev;
-                if (oldValues.TryGetValue(i, out prev))
+                if (oldValues.TryGetValue(i, out PassengerFormEntry prev))
                 {
                     txtFirst.Text = prev.FirstName.Text;
                     txtMiddle.Text = prev.MiddleName.Text;
@@ -2137,10 +2995,9 @@ namespace AeroEase
         {
             for (int i = 0; i < paxEntries.Count; i++)
             {
-                if (i < selectedSeats.Count)
-                    paxEntries[i].SeatTag.Text = "Seat: " + selectedSeats[i].SeatNumber;
-                else
-                    paxEntries[i].SeatTag.Text = "Seat: Unassigned";
+                paxEntries[i].SeatTag.Text = i < selectedSeats.Count
+                    ? "Seat: " + selectedSeats[i].SeatNumber
+                    : "Seat: Unassigned";
             }
         }
 
@@ -2429,6 +3286,7 @@ namespace AeroEase
             }
             else
             {
+<<<<<<< HEAD
                 if (selectedSeats.Count >= needed)
                 {
                     MessageBox.Show("You have already selected " + needed + " seat(s). Unselect one first to change.",
@@ -2436,6 +3294,11 @@ namespace AeroEase
                     return;
                 }
                 if (!PassengerStore.TryLockSeat(seat, user))
+=======
+                if (isVipRoomMode) ReleaseSeats();
+
+                if (selectedSeats.Contains(seat))
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
                 {
                     MessageBox.Show("Seat is no longer available.", "Seat Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     RefreshSeatColors();
@@ -2528,8 +3391,33 @@ namespace AeroEase
         {
             for (int s = 1; s <= 4; s++)
             {
+<<<<<<< HEAD
                 string stepErr = ValidateCurrentStep(s);
                 if (stepErr != null)
+=======
+                MessageBox.Show(error, "Incomplete Booking Details", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            FareBreakdown fare = PassengerStore.CalculateGroupFare(
+                current, isVipRoomMode, (int)nudAdults.Value, (int)nudChildren.Value, txtPromo.Text);
+            string method = cboMethod.SelectedItem.ToString();
+            string reference = txtReference.Text.Trim();
+
+            if (!PassengerStore.ProcessPayment(method, reference, fare.Total, out string message))
+            {
+                DialogResult r = MessageBox.Show(message + "\r\n\r\nRetry payment, or cancel the reservation?",
+                    "Payment Failed", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning);
+                if (r == DialogResult.Cancel) CancelReservation();
+                return;
+            }
+
+            List<PassengerInfo> passengers = new List<PassengerInfo>();
+            for (int i = 0; i < paxEntries.Count; i++)
+            {
+                PassengerFormEntry entry = paxEntries[i];
+                passengers.Add(new PassengerInfo
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
                 {
                     MessageBox.Show(stepErr, "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     GoToStep(s);
@@ -2537,6 +3425,7 @@ namespace AeroEase
                 }
             }
 
+<<<<<<< HEAD
             if (!Regex.IsMatch(txtReference.Text.Trim(), @"^\d{9}$"))
             {
                 MessageBox.Show("Enter 9 digits only after +639 (example: 171234567).", "Reference Number Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -2560,6 +3449,20 @@ namespace AeroEase
 
             BookingInfo booking = PassengerStore.SubmitReservationPendingApproval(
                 user, current, selectedReturnFlight, selectedSeats, passengers, fare, method, reference, proof);
+=======
+            BookingInfo booking;
+            try
+            {
+                booking = PassengerStore.CompleteGroupBooking(
+                    user, current, isVipRoomMode, selectedVipRoom, selectedSeats, passengers, fare, method, reference);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not complete booking in database: " + ex.Message,
+                    "Booking Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
 
             selectedSeats.Clear();
 
@@ -2750,7 +3653,8 @@ namespace AeroEase
         public void RefreshList(BookingInfo select)
         {
             dgv.Rows.Clear();
-            foreach (BookingInfo b in PassengerStore.BookingsFor(user))
+            List<BookingInfo> items = PassengerStore.BookingsFor(user);
+            foreach (BookingInfo b in items)
             {
                 string paxLabel = b.Passengers.Count + " Pax";
                 string statusText = b.ReservationStatus + " (" + b.TicketStatus + ")";
@@ -2765,7 +3669,7 @@ namespace AeroEase
                     b.PaymentStatus,
                     statusText);
                 dgv.Rows[idx].Tag = b;
-                if (select != null && b == select) dgv.Rows[idx].Selected = true;
+                if (select != null && b.ReservationId == select.ReservationId) dgv.Rows[idx].Selected = true;
             }
 
             if (select == null) dgv.ClearSelection();
@@ -2810,6 +3714,15 @@ namespace AeroEase
             string paxSummary = string.Join(" | ", b.Passengers.Select(p =>
                 p.FullName + " (" + p.PassengerType + ")" + (b.IsTicketReleased && !string.IsNullOrWhiteSpace(p.TicketNumber) ? " [" + p.TicketNumber + "]" : "")).ToArray());
 
+<<<<<<< HEAD
+=======
+            string paxTickets = string.Join("   |   ", b.Passengers.Select(p =>
+            {
+                string seatCode = p.AssignedSeat != null ? p.AssignedSeat.SeatNumber : "-";
+                return p.FullName + " [" + seatCode + " • " + p.TicketNumber + "]";
+            }).ToArray());
+
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
             lblDetails.Text =
                 "PNR: " + b.PnrCode + "   |   Receipt: " + b.ReceiptNumber + "   |   24h Review Target By: " + b.ReviewDeadline.ToString("MMM dd hh:mm tt") + "\r\n" +
                 "Reservation Status: " + b.ReservationStatus + "   |   Payment Status: " + b.PaymentStatus + "   |   Ticket Status: " + b.TicketStatus + "\r\n" +
@@ -2842,11 +3755,122 @@ namespace AeroEase
 
             foreach (PassengerInfo p in b.Passengers)
             {
+<<<<<<< HEAD
                 if (string.IsNullOrWhiteSpace(p.TicketPdfPath) || !File.Exists(p.TicketPdfPath))
                     p.TicketPdfPath = Ticket.GeneratePdf(b, p);
                 Passenger.OpenPdfFile(p.TicketPdfPath);
             }
         }
+=======
+                int x = area.Left, y = area.Top, w = area.Width;
+
+                g.FillRectangle(navy, x, y, w, 72);
+                g.DrawString("✈ AeroEase", title, Brushes.White, x + 16, y + 14);
+                g.DrawString("E-TICKET (" + index + " OF " + totalCount + ")", label, gold, x + w - 185, y + 26);
+                y += 92;
+
+                g.DrawString("BOOKING REFERENCE (PNR)", label, muted, x, y);
+                g.DrawString(b.PnrCode, big, dark, x, y + 18);
+                g.DrawString("INDIVIDUAL TICKET NO", label, muted, x + w / 2, y);
+                g.DrawString(pax.TicketNumber, value, dark, x + w / 2, y + 20);
+                y += 70;
+                g.DrawLine(line, x, y, x + w, y); y += 16;
+
+                g.DrawString(b.Flight.Origin.Code + "  →  " + b.Flight.Destination.Code, big, navy, x, y);
+                g.DrawString(b.Flight.Origin.City + " to " + b.Flight.Destination.City, sub, muted, x, y + 32);
+                y += 70;
+
+                DrawPair(g, label, value, muted, dark, x, y, "PASSENGER", pax.FullName + " (" + pax.PassengerType + ")");
+                DrawPair(g, label, value, muted, dark, x + w / 2, y, "FLIGHT", b.Flight.FlightNumber + "  (" + b.Flight.Aircraft + ")");
+                y += 60;
+                DrawPair(g, label, value, muted, dark, x, y, "DEPARTURE", b.Flight.Departure.ToString("ddd, MMM d yyyy  h:mm tt"));
+                DrawPair(g, label, value, muted, dark, x + w / 2, y, "ARRIVAL", b.Flight.Arrival.ToString("h:mm tt"));
+                y += 60;
+                string seatCode = pax.AssignedSeat != null ? pax.AssignedSeat.SeatNumber : "-";
+                string seatText = b.IsVipRoomBooking
+                    ? seatCode + " (VIP Room " + b.VipRoomNumber + ")"
+                    : seatCode + (pax.AssignedSeat != null ? " (" + pax.AssignedSeat.SeatClass + ")" : "");
+                DrawPair(g, label, value, muted, dark, x, y, "ASSIGNED SEAT", seatText);
+                DrawPair(g, label, value, muted, dark, x + w / 2, y, "TRAVEL DOCUMENT", pax.DocumentType + "  " + pax.DocumentNumber);
+                y += 60;
+                DrawPair(g, label, value, muted, dark, x, y, "STATUS", b.ReservationStatus);
+                DrawPair(g, label, value, muted, dark, x + w / 2, y, "BOOKED ON", b.BookingDate.ToString("MMM d yyyy h:mm tt"));
+                y += 80;
+
+                g.DrawString("Please arrive at the airport at least 2 hours before departure and present this individual ticket with valid ID.", sub, muted, x, y);
+            }
+        }
+
+        private static void DrawReceiptPage(Graphics g, Rectangle area, BookingInfo b)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (Font title = new Font("Segoe UI", 22F, FontStyle.Bold))
+            using (Font sub = new Font("Segoe UI", 9.5F))
+            using (Font label = new Font("Segoe UI", 9F, FontStyle.Bold))
+            using (Font value = new Font("Segoe UI", 11F))
+            using (Font big = new Font("Segoe UI", 16F, FontStyle.Bold))
+            using (SolidBrush navy = new SolidBrush(UiKit.Navy))
+            using (SolidBrush gold = new SolidBrush(UiKit.GoldBright))
+            using (SolidBrush muted = new SolidBrush(UiKit.TextMuted))
+            using (SolidBrush dark = new SolidBrush(UiKit.TextDark))
+            using (Pen line = new Pen(UiKit.Border, 1.5F))
+            {
+                int x = area.Left, y = area.Top, w = area.Width;
+
+                g.FillRectangle(navy, x, y, w, 72);
+                g.DrawString("✈ AeroEase", title, Brushes.White, x + 16, y + 14);
+                g.DrawString("CONSOLIDATED RECEIPT", label, gold, x + w - 190, y + 26);
+                y += 90;
+
+                DrawPair(g, label, value, muted, dark, x, y, "RECEIPT NO", b.ReceiptNumber);
+                DrawPair(g, label, value, muted, dark, x + w / 2, y, "DATE PAID", b.PaidAt.ToString("MMM d yyyy h:mm tt"));
+                y += 56;
+                DrawPair(g, label, value, muted, dark, x, y, "BOOKING CODE (PNR)", b.PnrCode);
+                DrawPair(g, label, value, muted, dark, x + w / 2, y, "FLIGHT", b.Flight.FlightNumber + "  " + b.Flight.Origin.City + " → " + b.Flight.Destination.City);
+                y += 56;
+                DrawPair(g, label, value, muted, dark, x, y, "PAYMENT METHOD", b.PaymentMethod);
+                DrawPair(g, label, value, muted, dark, x + w / 2, y, "REFERENCE", MaskedReference(b.PaymentReference));
+                y += 62;
+
+                g.DrawLine(line, x, y, x + w, y); y += 12;
+                g.DrawString("PASSENGERS & TICKETS COVERED (" + b.Passengers.Count + " PASSENGERS)", label, navy, x, y);
+                y += 24;
+
+                foreach (PassengerInfo p in b.Passengers)
+                {
+                    string seatCode = p.AssignedSeat != null ? p.AssignedSeat.SeatNumber : "-";
+                    g.DrawString("• " + p.FullName + " (" + p.PassengerType + ")  —  Seat " + seatCode + "  —  " + p.TicketNumber, sub, dark, x + 8, y);
+                    y += 22;
+                }
+
+                y += 10;
+                g.DrawLine(line, x, y, x + w, y); y += 14;
+
+                DrawAmount(g, value, dark, x, y, w, "Base fare (" + (b.IsVipRoomBooking ? "VIP Room " + b.VipRoomNumber + " - 6 Seats" : b.Passengers.Count + " Passengers") + ")", PassengerStore.Money(b.Fare.BaseAmount)); y += 28;
+                DrawAmount(g, value, dark, x, y, w, "Child discount", "-" + PassengerStore.Money(b.Fare.ChildDiscount)); y += 28;
+                DrawAmount(g, value, dark, x, y, w, "Taxes (12%)", PassengerStore.Money(b.Fare.Taxes)); y += 28;
+                DrawAmount(g, value, dark, x, y, w, "Service fees", PassengerStore.Money(b.Fare.Fees)); y += 28;
+                DrawAmount(g, value, dark, x, y, w, "Promo discount", "-" + PassengerStore.Money(b.Fare.PromoDiscount)); y += 36;
+                g.DrawLine(line, x, y, x + w, y); y += 12;
+                DrawAmount(g, big, navy, x, y, w, "TOTAL PAID", PassengerStore.Money(b.Fare.Total)); y += 56;
+
+                g.DrawString("One consolidated receipt issued for your group booking. Thank you for flying with AeroEase.", sub, muted, x, y);
+            }
+        }
+
+        private static void DrawPair(Graphics g, Font label, Font value, Brush labelBrush, Brush valueBrush, int x, int y, string l, string v)
+        {
+            g.DrawString(l, label, labelBrush, x, y);
+            g.DrawString(v, value, valueBrush, x, y + 18);
+        }
+
+        private static void DrawAmount(Graphics g, Font f, Brush brush, int x, int y, int w, string label, string amount)
+        {
+            g.DrawString(label, f, brush, x, y);
+            using (StringFormat right = new StringFormat { Alignment = StringAlignment.Far })
+                g.DrawString(amount, f, brush, new RectangleF(x, y, w, 30), right);
+        }
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
     }
 
     public class MyProfileTab : UserControl
@@ -3050,6 +4074,17 @@ namespace AeroEase
             p.DocumentType = cboDocType.SelectedItem.ToString();
             p.DocumentNumber = txtDocNo.Text.Trim();
 
+            try
+            {
+                PassengerStore.SaveProfile(p);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Failed to save profile in database: " + ex.Message,
+                    "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
             RefreshProfile();
             MessageBox.Show("Profile updated! Your details will now pre-fill Passenger 1 on new reservations.",
                 "Profile Saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -3078,11 +4113,32 @@ namespace AeroEase
             y = Section(body, "RESERVATION & PAYMENT SUMMARY", y,
                 "Booking Reference", b.PnrCode,
                 "Flight", b.Flight.FlightNumber + "   " + b.Flight.Origin.City + " → " + b.Flight.Destination.City,
+<<<<<<< HEAD
                 "Reservation Status", b.ReservationStatus,
                 "Payment Status", b.PaymentStatus + " (" + b.PaymentMethod + ")",
                 "Total Paid", PassengerStore.Money(b.Fare.Total),
                 "Receipt PDF", b.ReceiptPdfPath,
                 "Ticket Status", b.TicketStatus + " (Available after admin confirmation)");
+=======
+                "Departure", b.Flight.Departure.ToString("ddd, MMM d yyyy h:mm tt"),
+                "Cabin / Seats", b.SeatSummary);
+
+            body.Controls.Add(UiKit.MakeLabel("INDIVIDUAL E-TICKETS GENERATED (" + b.Passengers.Count + " TICKETS)", 8.5F, FontStyle.Bold, UiKit.Gold, 24, y));
+            y += 22;
+            foreach (PassengerInfo p in b.Passengers)
+            {
+                string seatCode = p.AssignedSeat != null ? p.AssignedSeat.SeatNumber : "-";
+                body.Controls.Add(UiKit.MakeLabel(p.TicketNumber, 9.5F, FontStyle.Bold, UiKit.Navy, 24, y));
+                body.Controls.Add(UiKit.MakeLabel(p.FullName + " (" + p.PassengerType + ")  —  Seat " + seatCode, 9.5F, FontStyle.Regular, UiKit.TextDark, 165, y));
+                y += 24;
+            }
+            y += 14;
+
+            Section(body, "7. CONSOLIDATED GROUP RECEIPT", y,
+                "Receipt No", b.ReceiptNumber,
+                "Payment", b.PaymentMethod + " — " + b.PaymentStatus,
+                "Total Paid", PassengerStore.Money(b.Fare.Total));
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
 
             Panel footer = new Panel { Dock = DockStyle.Bottom, Height = 70, BackColor = UiKit.Bg };
             Button btnOpenReceipt = UiKit.MakeButton("Open Receipt PDF", 24, 14, 185, 40, true);

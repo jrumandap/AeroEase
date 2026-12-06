@@ -13,8 +13,12 @@
   </ItemGroup>
 
   <ItemGroup>
+<<<<<<< HEAD
     <PackageReference Include="MySql.Data" Version="26.10.0" />
     <PackageReference Include="QuestPDF" Version="2026.9.2" />
+=======
+    <PackageReference Include="Npgsql" Version="8.0.5" />
+>>>>>>> 8bd5319666d7b0d8f8d1ef38161cc6756bbaddaf
   </ItemGroup>
 
 </Project>

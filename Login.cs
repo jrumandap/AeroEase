@@ -3,14 +3,12 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Windows.Forms;
-using MySql.Data.MySqlClient;
+using Npgsql;
 
 namespace AeroEase
 {
     public partial class Login : Form
     {
-        private const string DbConnectionString = "Server=localhost;Port=3306;Database=aeroease_db;Uid=root;Pwd=;";
-
         private readonly Color LeftPanelBg = Color.FromArgb(30, 46, 68);
         private readonly Color SurfaceWhite = Color.White;
         private readonly Color TextDark = Color.FromArgb(17, 24, 39);
@@ -382,18 +380,50 @@ namespace AeroEase
                 return;
             }
 
-            string query = "SELECT password, role FROM accounts WHERE username = @username LIMIT 1";
+            const string adminQuery = "SELECT password, is_active FROM admins WHERE username = @username LIMIT 1";
+            const string clientQuery = "SELECT password, account_status FROM clients WHERE username = @username LIMIT 1";
 
             try
             {
-                using (MySqlConnection conn = new MySqlConnection(DbConnectionString))
+                using (NpgsqlConnection conn = DbConfig.CreateConnection())
                 {
                     conn.Open();
-                    using (MySqlCommand cmd = new MySqlCommand(query, conn))
-                    {
-                        cmd.Parameters.AddWithValue("@username", username);
 
-                        using (MySqlDataReader reader = cmd.ExecuteReader())
+                    using (NpgsqlCommand adminCmd = new NpgsqlCommand(adminQuery, conn))
+                    {
+                        adminCmd.Parameters.AddWithValue("@username", username);
+
+                        using (NpgsqlDataReader reader = adminCmd.ExecuteReader())
+                        {
+                            if (reader.Read())
+                            {
+                                bool isActive = reader["is_active"] != DBNull.Value && Convert.ToBoolean(reader["is_active"]);
+                                if (!isActive)
+                                {
+                                    MessageBox.Show("This administrator account is inactive.", "AeroEase Login",
+                                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                    return;
+                                }
+
+                                string dbPassword = reader["password"] == DBNull.Value ? string.Empty : reader["password"].ToString();
+                                if (password != dbPassword)
+                                {
+                                    MessageBox.Show("Invalid password.", "AeroEase Login",
+                                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                    return;
+                                }
+
+                                OpenAdmin(username);
+                                return;
+                            }
+                        }
+                    }
+
+                    using (NpgsqlCommand clientCmd = new NpgsqlCommand(clientQuery, conn))
+                    {
+                        clientCmd.Parameters.AddWithValue("@username", username);
+
+                        using (NpgsqlDataReader reader = clientCmd.ExecuteReader())
                         {
                             if (!reader.Read())
                             {
@@ -402,9 +432,15 @@ namespace AeroEase
                                 return;
                             }
 
-                            string dbPassword = reader["password"] == DBNull.Value ? string.Empty : reader["password"].ToString();
-                            string role = reader["role"] == DBNull.Value ? "passenger" : reader["role"].ToString();
+                            string accountStatus = reader["account_status"] == DBNull.Value ? "Active" : reader["account_status"].ToString();
+                            if (!string.Equals(accountStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                            {
+                                MessageBox.Show($"This account is currently {accountStatus}.", "AeroEase Login",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                return;
+                            }
 
+                            string dbPassword = reader["password"] == DBNull.Value ? string.Empty : reader["password"].ToString();
                             if (password != dbPassword)
                             {
                                 MessageBox.Show("Invalid password.", "AeroEase Login",
@@ -412,19 +448,12 @@ namespace AeroEase
                                 return;
                             }
 
-                            if (string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase))
-                            {
-                                OpenAdmin(username);
-                            }
-                            else
-                            {
-                                OpenPassanger(username);
-                            }
+                            OpenPassanger(username);
                         }
                     }
                 }
             }
-            catch (MySqlException ex)
+            catch (NpgsqlException ex)
             {
                 MessageBox.Show("Database error: " + ex.Message, "AeroEase Login",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);

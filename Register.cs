@@ -4,14 +4,12 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
-using MySql.Data.MySqlClient;
+using Npgsql;
 
 namespace AeroEase
 {
     public partial class Register : Form
     {
-        private const string DbConnectionString = "Server=localhost;Port=3306;Database=aeroease_db;Uid=root;Pwd=;";
-
         private readonly Color LeftPanelBg = Color.FromArgb(30, 46, 68);
         private readonly Color SurfaceWhite = Color.White;
         private readonly Color TextDark = Color.FromArgb(17, 24, 39);
@@ -693,18 +691,17 @@ namespace AeroEase
             }
 
             string contactNumber = string.IsNullOrEmpty(contactDigits) ? null : "+639" + contactDigits;
-            string role = "passenger";
 
-            string insertSql = @"INSERT INTO accounts
-                (first_name, last_name, username, email, contact_number, password, role)
-                VALUES (@first_name, @last_name, @username, @email, @contact_number, @password, @role)";
+            string insertSql = @"INSERT INTO clients
+                (first_name, last_name, username, email, contact_number, password, account_status)
+                VALUES (@first_name, @last_name, @username, @email, @contact_number, @password, 'Active')";
 
             try
             {
-                using (MySqlConnection conn = new MySqlConnection(DbConnectionString))
+                using (NpgsqlConnection conn = DbConfig.CreateConnection())
                 {
                     conn.Open();
-                    using (MySqlCommand cmd = new MySqlCommand(insertSql, conn))
+                    using (NpgsqlCommand cmd = new NpgsqlCommand(insertSql, conn))
                     {
                         cmd.Parameters.AddWithValue("@first_name", firstName);
                         cmd.Parameters.AddWithValue("@last_name", lastName);
@@ -712,7 +709,6 @@ namespace AeroEase
                         cmd.Parameters.AddWithValue("@email", email);
                         cmd.Parameters.AddWithValue("@contact_number", contactNumber == null ? (object)DBNull.Value : contactNumber);
                         cmd.Parameters.AddWithValue("@password", password);
-                        cmd.Parameters.AddWithValue("@role", role);
 
                         cmd.ExecuteNonQuery();
                     }
@@ -726,7 +722,12 @@ namespace AeroEase
 
                 OpenLogin();
             }
-            catch (MySqlException ex)
+            catch (PostgresException ex) when (ex.SqlState == "23505")
+            {
+                MessageBox.Show("That username or email is already registered.", "AeroEase Register",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (NpgsqlException ex)
             {
                 MessageBox.Show("Database error: " + ex.Message, "AeroEase Register",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
