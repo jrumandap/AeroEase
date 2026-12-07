@@ -313,6 +313,36 @@ namespace AeroEase
             MakeRounded(btnLogin, 8);
             btnLogin.Click += BtnLogin_Click;
 
+            txtUsername.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.SuppressKeyPress = true;
+
+                if (string.IsNullOrEmpty(txtPassword.Text))
+                {
+                    txtPassword.Focus();
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(txtUsername.Text))
+                    btnLogin.PerformClick();
+            };
+
+            txtPassword.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.SuppressKeyPress = true;
+
+                if (string.IsNullOrWhiteSpace(txtUsername.Text))
+                {
+                    txtUsername.Focus();
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(txtPassword.Text))
+                    btnLogin.PerformClick();
+            };
+
             LinkLabel lnkRegister = new LinkLabel
             {
                 Text = "Don't have an account? Register here",
