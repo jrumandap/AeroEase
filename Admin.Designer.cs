@@ -10,7 +10,6 @@ namespace AeroEase
         private System.Windows.Forms.Button btnNavDashboard;
         private System.Windows.Forms.Button btnNavFlights;
         private System.Windows.Forms.Button btnNavSeats;
-        private System.Windows.Forms.Button btnNavPassengers;
         private System.Windows.Forms.Button btnNavReservations;
         private System.Windows.Forms.Button btnNavPayments;
         private System.Windows.Forms.Button btnNavReports;
@@ -40,7 +39,6 @@ namespace AeroEase
             this.btnNavDashboard = new System.Windows.Forms.Button();
             this.btnNavFlights = new System.Windows.Forms.Button();
             this.btnNavSeats = new System.Windows.Forms.Button();
-            this.btnNavPassengers = new System.Windows.Forms.Button();
             this.btnNavReservations = new System.Windows.Forms.Button();
             this.btnNavPayments = new System.Windows.Forms.Button();
             this.btnNavReports = new System.Windows.Forms.Button();
@@ -63,7 +61,6 @@ namespace AeroEase
             this.pnlSidebar.Controls.Add(this.btnNavReports);
             this.pnlSidebar.Controls.Add(this.btnNavPayments);
             this.pnlSidebar.Controls.Add(this.btnNavReservations);
-            this.pnlSidebar.Controls.Add(this.btnNavPassengers);
             this.pnlSidebar.Controls.Add(this.btnNavSeats);
             this.pnlSidebar.Controls.Add(this.btnNavFlights);
             this.pnlSidebar.Controls.Add(this.btnNavDashboard);
@@ -118,34 +115,28 @@ namespace AeroEase
             this.btnNavSeats.TabIndex = 5;
             this.btnNavSeats.Text = "SEATS";
 
-            this.btnNavPassengers.Location = new System.Drawing.Point(16, 224);
-            this.btnNavPassengers.Name = "btnNavPassengers";
-            this.btnNavPassengers.Size = new System.Drawing.Size(228, 42);
-            this.btnNavPassengers.TabIndex = 6;
-            this.btnNavPassengers.Text = "PASSENGERS";
-
-            this.btnNavReservations.Location = new System.Drawing.Point(16, 270);
+            this.btnNavReservations.Location = new System.Drawing.Point(16, 224);
             this.btnNavReservations.Name = "btnNavReservations";
             this.btnNavReservations.Size = new System.Drawing.Size(228, 42);
-            this.btnNavReservations.TabIndex = 7;
+            this.btnNavReservations.TabIndex = 6;
             this.btnNavReservations.Text = "RESERVATIONS";
 
-            this.btnNavPayments.Location = new System.Drawing.Point(16, 316);
+            this.btnNavPayments.Location = new System.Drawing.Point(16, 270);
             this.btnNavPayments.Name = "btnNavPayments";
             this.btnNavPayments.Size = new System.Drawing.Size(228, 42);
-            this.btnNavPayments.TabIndex = 8;
+            this.btnNavPayments.TabIndex = 7;
             this.btnNavPayments.Text = "PAYMENTS";
 
-            this.btnNavReports.Location = new System.Drawing.Point(16, 362);
+            this.btnNavReports.Location = new System.Drawing.Point(16, 316);
             this.btnNavReports.Name = "btnNavReports";
             this.btnNavReports.Size = new System.Drawing.Size(228, 42);
-            this.btnNavReports.TabIndex = 9;
+            this.btnNavReports.TabIndex = 8;
             this.btnNavReports.Text = "REPORTS";
 
-            this.btnNavBackup.Location = new System.Drawing.Point(16, 408);
+            this.btnNavBackup.Location = new System.Drawing.Point(16, 362);
             this.btnNavBackup.Name = "btnNavBackup";
             this.btnNavBackup.Size = new System.Drawing.Size(228, 42);
-            this.btnNavBackup.TabIndex = 10;
+            this.btnNavBackup.TabIndex = 9;
             this.btnNavBackup.Text = "BACKUP & RESTORE";
 
             this.btnLogout.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
@@ -158,7 +149,7 @@ namespace AeroEase
             this.btnLogout.Location = new System.Drawing.Point(22, 694);
             this.btnLogout.Name = "btnLogout";
             this.btnLogout.Size = new System.Drawing.Size(200, 42);
-            this.btnLogout.TabIndex = 11;
+            this.btnLogout.TabIndex = 10;
             this.btnLogout.Text = "LOGOUT";
             this.btnLogout.UseVisualStyleBackColor = false;
             this.btnLogout.Click += new System.EventHandler(this.btnLogout_Click);

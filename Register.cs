@@ -312,6 +312,14 @@ namespace AeroEase
             MakeRounded(btnCreate, 8);
             btnCreate.Click += BtnCreate_Click;
 
+            AttachEnterFlow(txtFirstName, txtLastName, btnCreate);
+            AttachEnterFlow(txtLastName, txtUsername, btnCreate);
+            AttachEnterFlow(txtUsername, txtEmail, btnCreate);
+            AttachEnterFlow(txtEmail, txtContact, btnCreate);
+            AttachEnterFlow(txtContact, txtPassword, btnCreate);
+            AttachEnterFlow(txtPassword, txtConfirmPassword, btnCreate);
+            AttachEnterFlow(txtConfirmPassword, null, btnCreate);
+
             LinkLabel lnkLogin = new LinkLabel
             {
                 Text = "Already registered? Login",
@@ -363,6 +371,40 @@ namespace AeroEase
                 Math.Max(20, (panel.Height - formContainer.Height) / 2)
             );
             return panel;
+        }
+
+        private void AttachEnterFlow(TextBox currentBox, TextBox nextBox, Button submitButton)
+        {
+            currentBox.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.SuppressKeyPress = true;
+
+                if (nextBox != null && string.IsNullOrEmpty(nextBox.Text))
+                {
+                    nextBox.Focus();
+                    return;
+                }
+
+                if (HasRequiredFieldsFilled())
+                {
+                    submitButton.PerformClick();
+                }
+                else if (nextBox != null)
+                {
+                    nextBox.Focus();
+                }
+            };
+        }
+
+        private bool HasRequiredFieldsFilled()
+        {
+            return !string.IsNullOrWhiteSpace(txtFirstName.Text) &&
+                   !string.IsNullOrWhiteSpace(txtLastName.Text) &&
+                   !string.IsNullOrWhiteSpace(txtUsername.Text) &&
+                   !string.IsNullOrWhiteSpace(txtEmail.Text) &&
+                   !string.IsNullOrEmpty(txtPassword.Text) &&
+                   !string.IsNullOrEmpty(txtConfirmPassword.Text);
         }
 
         private void AddStandardField(Control parent, string labelText, int x, int y, int width, out TextBox textBox)

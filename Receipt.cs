@@ -97,10 +97,6 @@ namespace AeroEase
                             });
                         });
                     });
-
-                    page.Footer().AlignCenter().Text(
-                        "Payment receipt only. Official flight tickets are issued after Administrator approval.")
-                        .FontSize(8).FontColor(Colors.Grey.Darken1);
                 });
             }).GeneratePdf(filePath);
 
