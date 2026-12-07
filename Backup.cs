@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms;
-using System.Xml.Linq;
 using System.Xml.Serialization;
 
 namespace AeroEase
@@ -18,8 +17,6 @@ namespace AeroEase
         public List<BookingInfo> Bookings { get; set; }
     }
 
-    // One "Backup" button. Every backup is saved automatically in the backup folder and
-    // listed below, with Restore and Delete beside each file.
     public class AdminBackupView : UserControl
     {
         public event Action Restored;
@@ -69,8 +66,6 @@ namespace AeroEase
             dgv.Columns.Add("file", "Backup File");
             dgv.Columns.Add("created", "Created");
             dgv.Columns.Add("size", "Size");
-            dgv.Columns.Add("flights", "Flights");
-            dgv.Columns.Add("bookings", "Reservations");
 
             DataGridViewButtonColumn colRestore = new DataGridViewButtonColumn
             {
@@ -95,11 +90,9 @@ namespace AeroEase
             colDelete.DefaultCellStyle.ForeColor = Color.Firebrick;
             dgv.Columns.Add(colRestore);
             dgv.Columns.Add(colDelete);
-            dgv.Columns["file"].FillWeight = 160;
-            dgv.Columns["created"].FillWeight = 100;
-            dgv.Columns["size"].FillWeight = 50;
-            dgv.Columns["flights"].FillWeight = 50;
-            dgv.Columns["bookings"].FillWeight = 60;
+            dgv.Columns["file"].FillWeight = 200;
+            dgv.Columns["created"].FillWeight = 120;
+            dgv.Columns["size"].FillWeight = 60;
             dgv.CellContentClick += Dgv_CellContentClick;
 
             lblEmpty.Dock = DockStyle.Fill;
@@ -137,26 +130,10 @@ namespace AeroEase
 
             foreach (FileInfo fi in files)
             {
-                int flightCount = 0;
-                int bookingCount = 0;
-                try
-                {
-                    XDocument doc = XDocument.Load(fi.FullName);
-                    XElement fl = doc.Root.Element("Flights");
-                    XElement bk = doc.Root.Element("Bookings");
-                    flightCount = fl != null ? fl.Elements().Count() : 0;
-                    bookingCount = bk != null ? bk.Elements().Count() : 0;
-                }
-                catch
-                {
-                }
-
                 int idx = dgv.Rows.Add(
                     fi.Name,
                     fi.LastWriteTime.ToString("MMM dd, yyyy  hh:mm tt"),
-                    FormatSize(fi.Length),
-                    flightCount,
-                    bookingCount);
+                    FormatSize(fi.Length));
                 dgv.Rows[idx].Tag = fi.FullName;
             }
 

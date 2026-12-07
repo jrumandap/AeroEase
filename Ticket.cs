@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
 
 namespace AeroEase
 {
@@ -31,8 +30,6 @@ namespace AeroEase
             return GenerateBatchPdf(b, new List<PassengerInfo> { pax });
         }
 
-        // One PDF for the whole booking: one ticket page per passenger.
-        // 4 reserved passengers = 4 ticket pages in the same file.
         public static string GenerateForBooking(BookingInfo b)
         {
             if (b == null || !b.IsTicketReleased)
@@ -533,7 +530,6 @@ namespace AeroEase
             return filePath;
         }
 
-        // If the PDF is still open in a viewer, write to a new file name instead of crashing.
         private static string EnsureWritable(string path)
         {
             if (!File.Exists(path)) return path;

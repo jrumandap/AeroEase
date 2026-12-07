@@ -7,7 +7,6 @@ using System.Windows.Forms;
 
 namespace AeroEase
 {
-    // Reports: summary cards, flight revenue/occupancy table, and passenger feedback.
     public class AdminReportsView : UserControl
     {
         private class ReportRow
@@ -63,7 +62,6 @@ namespace AeroEase
             BackColor = UiKit.Bg;
             Dock = DockStyle.Fill;
 
-            // ---------- header ----------
             Panel pnlHeader = new Panel { Dock = DockStyle.Top, Height = 78, BackColor = Color.White };
             pnlHeader.Paint += (s, e) =>
             {
@@ -79,7 +77,6 @@ namespace AeroEase
             pnlHeader.Resize += (s, e) => btnPrint.Left = pnlHeader.Width - btnPrint.Width - 24;
             pnlHeader.Controls.Add(btnPrint);
 
-            // ---------- summary cards ----------
             Panel pnlCards = new Panel { Dock = DockStyle.Top, Height = 132, BackColor = UiKit.Bg, Padding = new Padding(24, 18, 24, 0) };
             TableLayoutPanel tblCards = new TableLayoutPanel
             {
@@ -98,7 +95,6 @@ namespace AeroEase
             AddCard(tblCards, 4, "PASSENGER RATING", lblRating, lblRatingNote);
             pnlCards.Controls.Add(tblCards);
 
-            // ---------- body: flight table (left) + feedback (right) ----------
             TableLayoutPanel tblBody = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -138,8 +134,6 @@ namespace AeroEase
 
             RefreshData();
         }
-
-        // ------------------------------------------------------------------ layout helpers
 
         private void AddCard(TableLayoutPanel host, int col, string title, Label value, Label note)
         {
@@ -246,6 +240,8 @@ namespace AeroEase
             dgvFeedback.Columns["comment"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             dgvFeedback.Columns["comment"].DefaultCellStyle.WrapMode = DataGridViewTriState.True;
             dgvFeedback.Columns["rating"].DefaultCellStyle.ForeColor = UiKit.Gold;
+            dgvFeedback.Columns["rating"].DefaultCellStyle.SelectionForeColor = UiKit.Gold;
+            dgvFeedback.Columns["rating"].DefaultCellStyle.Font = new Font("Segoe UI Symbol", 9.5F, FontStyle.Bold);
             dgvFeedback.Columns["rating"].DefaultCellStyle.Padding = new Padding(8, 0, 0, 0);
             dgvFeedback.Columns["rating"].HeaderCell.Style.Padding = new Padding(8, 0, 0, 0);
             dgvFeedback.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
@@ -253,8 +249,6 @@ namespace AeroEase
             dgvFeedback.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
             dgvFeedback.DefaultCellStyle.Padding = new Padding(0, 4, 0, 4);
         }
-
-        // ------------------------------------------------------------------ custom painting
 
         private void PaintOccupancyCell(object sender, DataGridViewCellPaintingEventArgs e)
         {
@@ -319,8 +313,6 @@ namespace AeroEase
             }
         }
 
-        // ------------------------------------------------------------------ data
-
         public void RefreshData()
         {
             PassengerStore.RefreshFromDb();
@@ -367,7 +359,6 @@ namespace AeroEase
                 pendingCount += fBookings.Count(b => string.Equals(b.ReservationStatus, "Pending Approval", StringComparison.OrdinalIgnoreCase));
             }
 
-            // ----- flight table -----
             dgv.Rows.Clear();
             foreach (ReportRow r in rows)
             {
@@ -398,7 +389,6 @@ namespace AeroEase
             }
             dgv.ClearSelection();
 
-            // ----- feedback -----
             feedback = FeedbackStore.GetAll();
             Array.Clear(ratingCounts, 0, ratingCounts.Length);
             foreach (FeedbackInfo fb in feedback)
@@ -430,7 +420,6 @@ namespace AeroEase
             dgvFeedback.ClearSelection();
             pnlDist.Invalidate();
 
-            // ----- cards -----
             double occ = totalSeats > 0 ? (double)totalBookedSeats / totalSeats : 0.0;
             lblRevenue.Text = PassengerStore.Money(totalRevenue);
             lblRevenueNote.Text = "From verified / paid reservations";
@@ -443,8 +432,6 @@ namespace AeroEase
             lblRating.Text = responses > 0 ? avgRating.ToString("0.0") + " / 5" : "-";
             lblRatingNote.Text = responses + (responses == 1 ? " response" : " responses");
         }
-
-        // ------------------------------------------------------------------ printing
 
         private void PrintReport()
         {
@@ -535,7 +522,6 @@ namespace AeroEase
                 float[] frac = { 0.12F, 0.26F, 0.11F, 0.11F, 0.14F, 0.10F, 0.16F };
                 string[] heads = { "Flight", "Route", "Reservations", "Passengers", "Seats", "Occupancy", "Revenue" };
 
-                // table header
                 g.FillRectangle(navy, x, y, w, rowH + 2);
                 float cx = x;
                 for (int c = 0; c < heads.Length; c++)

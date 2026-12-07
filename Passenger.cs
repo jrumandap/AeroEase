@@ -1843,6 +1843,14 @@ namespace AeroEase
             return true;
         }
 
+        private static string GenerateUniqueReceiptNumber(DateTime stamp)
+        {
+            string dateTag = stamp.ToString("yyMMdd");
+            string timeTag = stamp.ToString("HHmmssfff");
+            int randSuffix = rng.Next(100, 999);
+            return "RCP-" + dateTag + "-" + timeTag + randSuffix.ToString("D3");
+        }
+
         public static BookingInfo SubmitReservationPendingApproval(string user, FlightInfo flight, FlightInfo returnFlight,
             List<SeatInfo> reservedSeats, List<PassengerInfo> passengers, FareBreakdown fare,
             string method, string reference, string proofPath)
@@ -1855,8 +1863,6 @@ namespace AeroEase
             }
 
             DateTime now = DateTime.Now;
-            string dateTag = now.ToString("yyMMdd");
-            int seq = Bookings.Count + 1;
 
             BookingInfo b = new BookingInfo
             {
@@ -1876,12 +1882,29 @@ namespace AeroEase
                 PaymentReference = reference,
                 PaymentStatus = "Pending Verification",
                 PaymentProofPath = proofPath,
-                ReceiptNumber = "RCP-" + dateTag + "-" + seq.ToString("D4"),
+                ReceiptNumber = GenerateUniqueReceiptNumber(now),
                 PaidAt = now
             };
 
-            b.ReceiptPdfPath = Receipt.GeneratePdf(b);
-            SaveBookingToDb(b);
+            const int maxReceiptAttempts = 5;
+            for (int attempt = 1; attempt <= maxReceiptAttempts; attempt++)
+            {
+                try
+                {
+                    b.ReceiptPdfPath = Receipt.GeneratePdf(b);
+                    SaveBookingToDb(b);
+                    return b;
+                }
+                catch (PostgresException ex) when (ex.SqlState == "23505" &&
+                    ex.Message.IndexOf("bookings_receipt_number_key", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (attempt == maxReceiptAttempts)
+                        throw;
+
+                    b.ReceiptNumber = GenerateUniqueReceiptNumber(DateTime.Now);
+                }
+            }
+
             return b;
         }
 

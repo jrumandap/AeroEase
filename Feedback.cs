@@ -70,7 +70,6 @@ namespace AeroEase
             }
         }
 
-        // Newest first. Returns an empty list if the table or database is not available.
         public static List<FeedbackInfo> GetAll()
         {
             List<FeedbackInfo> list = new List<FeedbackInfo>();
@@ -108,7 +107,6 @@ namespace AeroEase
         }
     }
 
-    // Five clickable stars.
     public class StarRatingControl : Control
     {
         private const int StarSize = 50;
@@ -187,8 +185,6 @@ namespace AeroEase
         }
     }
 
-    // Shown after the passenger clicks "Done" on the booking confirmation.
-    // Rating is required, the comment is optional.
     public class FeedbackDialog : Form
     {
         private static readonly string[] RatingText =

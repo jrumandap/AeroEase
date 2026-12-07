@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
-using Npgsql;
 
 namespace AeroEase
 {
@@ -193,7 +192,7 @@ namespace AeroEase
         private void BuildStep1()
         {
             step1Panel = CreateStepContainer("Step 1 – Flight Selection",
-                "Select a flight for this reservation (maximum 15 passengers per reservation).");
+                "Select a flight for this reservation.");
 
             dtpStepDepart.Size = new Size(138, 28);
             dtpStepDepart.Format = DateTimePickerFormat.Short;
@@ -424,7 +423,7 @@ namespace AeroEase
         private void BuildStep3()
         {
             step3Panel = CreateStepContainer("Step 3 – Traveller Information",
-                "Enter numbers/characters only—dashes (-) and prefixes are applied automatically per ID type.");
+                "Enter or fill in the required details.");
 
             pnlPaxList.Location = new Point(20, 68);
             pnlPaxList.AutoScroll = true;
@@ -442,7 +441,7 @@ namespace AeroEase
         private void BuildStep4()
         {
             step4Panel = CreateStepContainer("Step 4 – Seat Selection",
-                "Rows 1–2: VIP Seat #1 & #2 (selecting a VIP block reserves all 6 seats in that block)   |   Rows 3–5: Preferred   |   Rows 6+: Standard");
+                "Select available seats for your trip.");
 
             lblSeatChosen.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
             lblSeatChosen.ForeColor = UiKit.Gold;
@@ -505,7 +504,7 @@ namespace AeroEase
         private void BuildStep6()
         {
             step6Panel = CreateStepContainer("Step 6 – Payment",
-                "Select payment method, enter 9-digit reference number (+639), and attach optional proof image.");
+                "Choose a payment method and upload your proof of payment.");
 
             lblPaymentAmountDue.Font = new Font("Segoe UI", 13F, FontStyle.Bold);
             lblPaymentAmountDue.ForeColor = UiKit.Navy;
