@@ -157,11 +157,11 @@ namespace AeroEase
                 bool active = stepNum == currentStep;
                 bool done = stepNum < currentStep;
 
-                Color bg = active ? UiKit.GoldBright : (done ? Color.FromArgb(30, 64, 124) : Color.FromArgb(23, 46, 89));
+                Color fill = active ? UiKit.GoldBright : (done ? Color.FromArgb(30, 64, 124) : Color.FromArgb(23, 46, 89));
                 Color fg = active ? UiKit.Navy : Color.White;
 
                 Rectangle pill = new Rectangle(startX + i * stepW, 14, stepW - 8, 36);
-                using (SolidBrush b = new SolidBrush(bg))
+                using (SolidBrush b = new SolidBrush(fill))
                     g.FillRectangle(b, pill);
 
                 using (Font f = new Font("Segoe UI", 9F, active ? FontStyle.Bold : FontStyle.Regular))
@@ -1414,7 +1414,7 @@ namespace AeroEase
                 "Payment Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             BookingInfo booking = PassengerStore.SubmitReservationPendingApproval(
-                user, current, selectedReturnFlight, selectedSeats, passengers, fare, method, reference);
+                user, current, selectedReturnFlight, selectedSeats, passengers, fare, method, reference, amountPaid);
 
             selectedSeats.Clear();
 
@@ -1560,7 +1560,9 @@ namespace AeroEase
                     "Ticket Status:      " + booking.TicketStatus + "\r\n" +
                     "24h Review Target:  " + booking.ReviewDeadline.ToString("MMM dd, yyyy hh:mm tt") + "\r\n\r\n" +
                     "Passengers:\r\n" + paxSummary + "\r\n\r\n" +
-                    "Total Amount:       " + PassengerStore.Money(booking.Fare.Total)
+                    "Total Amount:       " + PassengerStore.Money(booking.Fare.Total) + "\r\n" +
+                    "Amount Paid:        " + PassengerStore.Money(booking.AmountPaid) + "\r\n" +
+                    "Change:             " + PassengerStore.Money(booking.Change)
             };
 
             Button btnReceipt = UiKit.MakeButton("Open Receipt PDF", 20, 400, 175, 40, false);

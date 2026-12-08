@@ -1,9 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
-
 
 namespace AeroEase
 {
@@ -17,6 +17,7 @@ namespace AeroEase
         private readonly Button btnTicket;
         private readonly Button btnReceipt;
         private readonly Button btnCancel;
+        private readonly Button btnInbox;
         private readonly Button btnNewBooking;
 
         public MyBookingsTab(string username)
@@ -28,13 +29,24 @@ namespace AeroEase
 
             Panel pnlTop = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = UiKit.Bg };
             pnlTop.Controls.Add(UiKit.MakeLabel("My Bookings  •  Receipts & Tickets", 11F, FontStyle.Bold, UiKit.Navy, 24, 18));
+
+            btnInbox = UiKit.MakeButton("Inbox", 0, 12, 125, 36, false);
             btnNewBooking = UiKit.MakeButton("+ Reserve New Flight", 0, 12, 195, 36, true);
+            btnInbox.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnNewBooking.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
+            btnInbox.Click += (s, e) => OpenInbox();
             btnNewBooking.Click += (s, e) =>
             {
                 if (NewBookingRequested != null) NewBookingRequested();
             };
-            pnlTop.Resize += (s, e) => btnNewBooking.Left = pnlTop.Width - btnNewBooking.Width - 24;
+
+            pnlTop.Resize += (s, e) =>
+            {
+                btnNewBooking.Left = pnlTop.Width - btnNewBooking.Width - 24;
+                btnInbox.Left = btnNewBooking.Left - btnInbox.Width - 10;
+            };
+            pnlTop.Controls.Add(btnInbox);
             pnlTop.Controls.Add(btnNewBooking);
 
             UiKit.StyleGrid(dgv);
@@ -91,13 +103,244 @@ namespace AeroEase
             Controls.Add(pnlTop);
 
             RefreshList(null);
+
+            VisibleChanged += (s, e) =>
+            {
+                if (!Visible) return;
+                BookingInfo keep = Selected();
+                PassengerStore.RefreshFromDb();
+                RefreshList(keep);
+                UpdateInboxButton(BuildInboxItems());
+            };
+        }
+
+        private sealed class InboxItem
+        {
+            public string Pnr;
+            public string Status;
+            public string Title;
+            public string Body;
+        }
+
+        private static bool IsAdminCancelled(BookingInfo b)
+        {
+            if (b == null) return false;
+            if (!string.Equals(b.ReservationStatus, "Cancelled", StringComparison.OrdinalIgnoreCase)) return false;
+            return !string.IsNullOrWhiteSpace(b.RejectionReason)
+                && !string.Equals(b.RejectionReason, PassengerStore.PassengerCancelReason, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsRejected(BookingInfo b)
+        {
+            return b != null && string.Equals(b.ReservationStatus, "Rejected", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsApproved(BookingInfo b)
+        {
+            return b != null && (b.IsTicketReleased
+                || string.Equals(b.ReservationStatus, "Approved", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private string SeenFilePath(string prefix)
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AeroEase");
+            Directory.CreateDirectory(dir);
+            string safe = new string(user.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+            return Path.Combine(dir, prefix + "_" + safe + ".txt");
+        }
+
+        private HashSet<string> LoadSeen(string prefix)
+        {
+            try
+            {
+                string f = SeenFilePath(prefix);
+                return File.Exists(f) ? new HashSet<string>(File.ReadAllLines(f)) : new HashSet<string>();
+            }
+            catch { return new HashSet<string>(); }
+        }
+
+        private void SaveSeen(string prefix, IEnumerable<string> keys)
+        {
+            try { File.AppendAllLines(SeenFilePath(prefix), keys.ToArray()); }
+            catch { }
+        }
+
+        private static string FlightSummary(BookingInfo b)
+        {
+            if (b.Flight == null) return "";
+            return " (" + b.Flight.FlightNumber + ", " + b.Flight.Origin.City + " -> " + b.Flight.Destination.City + ")";
+        }
+
+        private List<InboxItem> BuildInboxItems()
+        {
+            List<InboxItem> items = new List<InboxItem>();
+            foreach (BookingInfo b in PassengerStore.BookingsFor(user))
+            {
+                if (IsApproved(b))
+                {
+                    items.Add(new InboxItem
+                    {
+                        Pnr = b.PnrCode,
+                        Status = "Approved",
+                        Title = "Reservation Approved - " + b.PnrCode,
+                        Body = "Your reservation " + b.PnrCode + FlightSummary(b) +
+                               " has been approved.\r\n\r\n" +
+                               "Payment Status: " + b.PaymentStatus + "\r\n" +
+                               "Ticket Status: " + b.TicketStatus + "\r\n" +
+                               "You can now view or download your ticket PDF in My Bookings."
+                    });
+                }
+                else if (IsAdminCancelled(b) || IsRejected(b))
+                {
+                    string action = IsRejected(b) ? "rejected" : "cancelled";
+                    items.Add(new InboxItem
+                    {
+                        Pnr = b.PnrCode,
+                        Status = IsRejected(b) ? "Rejected" : "Cancelled",
+                        Title = "Reservation " + (IsRejected(b) ? "Rejected" : "Cancelled") + " - " + b.PnrCode,
+                        Body = "Booking " + b.PnrCode + FlightSummary(b) +
+                               " was " + action + " by the administrator.\r\n\r\n" +
+                               "Reason: " + b.RejectionReason + "\r\n\r\n" +
+                               "Your reserved seats were released. You may book another flight."
+                    });
+                }
+            }
+            return items;
+        }
+
+        private void UpdateInboxButton(List<InboxItem> items)
+        {
+            HashSet<string> seenApproved = LoadSeen("seen_approvals");
+            HashSet<string> seenCancelled = LoadSeen("seen_cancellations");
+
+            int unread = items.Count(item =>
+                item.Status == "Approved"
+                    ? !seenApproved.Contains(item.Pnr)
+                    : !seenCancelled.Contains(item.Pnr));
+
+            btnInbox.Text = unread > 0 ? "Inbox (" + unread + ")" : "Inbox";
+        }
+
+        private void ShowUpdatePopup(string title, string message, bool isWarning)
+        {
+            Passenger host = FindForm() as Passenger;
+            if (host != null && !host.IsDisposed)
+            {
+                host.ShowPopupCard(title, message, isWarning);
+                return;
+            }
+
+            MessageBox.Show(message, title, MessageBoxButtons.OK,
+                isWarning ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+        }
+
+        public void NotifyAdminApprovals()
+        {
+            HashSet<string> seen = LoadSeen("seen_approvals");
+            List<BookingInfo> fresh = PassengerStore.BookingsFor(user)
+                .Where(b => IsApproved(b) && !seen.Contains(b.PnrCode)).ToList();
+            if (fresh.Count == 0)
+            {
+                UpdateInboxButton(BuildInboxItems());
+                return;
+            }
+
+            string msg = string.Join("\r\n\r\n", fresh.Select(b =>
+                "Booking " + b.PnrCode + FlightSummary(b) +
+                " has been approved. Your e-ticket is ready in My Bookings.").ToArray());
+
+            SaveSeen("seen_approvals", fresh.Select(b => b.PnrCode));
+            ShowUpdatePopup("Reservation Approved", msg, false);
+            UpdateInboxButton(BuildInboxItems());
+        }
+
+        public void NotifyAdminCancellations()
+        {
+            HashSet<string> seen = LoadSeen("seen_cancellations");
+            List<BookingInfo> fresh = PassengerStore.BookingsFor(user)
+                .Where(b => (IsAdminCancelled(b) || IsRejected(b)) && !seen.Contains(b.PnrCode)).ToList();
+            if (fresh.Count == 0)
+            {
+                UpdateInboxButton(BuildInboxItems());
+                return;
+            }
+
+            string msg = string.Join("\r\n\r\n", fresh.Select(b =>
+                "Booking " + b.PnrCode + FlightSummary(b) +
+                " was " + (IsRejected(b) ? "rejected" : "cancelled") + " by the administrator.\r\nReason: " + b.RejectionReason).ToArray());
+
+            SaveSeen("seen_cancellations", fresh.Select(b => b.PnrCode));
+            ShowUpdatePopup("Reservation Update",
+                msg + "\r\n\r\nYour reserved seats were released. You may book another flight.",
+                true);
+            UpdateInboxButton(BuildInboxItems());
+        }
+
+        private void OpenInbox()
+        {
+            PassengerStore.RefreshFromDb();
+            List<InboxItem> items = BuildInboxItems();
+
+            using (Form dlg = new Form())
+            {
+                dlg.Text = "Inbox - Reservation Messages";
+                dlg.Size = new Size(760, 440);
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.BackColor = Color.White;
+                dlg.Font = new Font("Segoe UI", 9.5F);
+
+                ListBox lst = new ListBox
+                {
+                    Dock = DockStyle.Left,
+                    Width = 270,
+                    BorderStyle = BorderStyle.FixedSingle
+                };
+
+                TextBox txtBody = new TextBox
+                {
+                    Dock = DockStyle.Fill,
+                    Multiline = true,
+                    ReadOnly = true,
+                    ScrollBars = ScrollBars.Vertical,
+                    BackColor = Color.White,
+                    BorderStyle = BorderStyle.None
+                };
+
+                Panel bodyHost = new Panel
+                {
+                    Dock = DockStyle.Fill,
+                    Padding = new Padding(16)
+                };
+                bodyHost.Controls.Add(txtBody);
+
+                foreach (InboxItem item in items)
+                    lst.Items.Add(item.Title);
+
+                lst.SelectedIndexChanged += (s, e) =>
+                {
+                    if (lst.SelectedIndex < 0 || lst.SelectedIndex >= items.Count) return;
+                    txtBody.Text = items[lst.SelectedIndex].Body;
+                };
+
+                if (items.Count > 0)
+                    lst.SelectedIndex = 0;
+                else
+                    txtBody.Text = "No messages yet. Approval and cancellation updates will appear here.";
+
+                dlg.Controls.Add(bodyHost);
+                dlg.Controls.Add(lst);
+                dlg.ShowDialog(FindForm());
+            }
+
+            UpdateInboxButton(items);
         }
 
         public void RefreshList(BookingInfo select)
         {
             dgv.Rows.Clear();
             foreach (BookingInfo b in PassengerStore.BookingsFor(user)
-                .Where(x => !string.Equals(x.ReservationStatus, "Cancelled", StringComparison.OrdinalIgnoreCase)))
+                .Where(x => !string.Equals(x.ReservationStatus, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                         && !string.Equals(x.ReservationStatus, "Rejected", StringComparison.OrdinalIgnoreCase)))
             {
                 string paxLabel = b.Passengers.Count + " Pax";
                 string statusText = b.ReservationStatus + " (" + b.TicketStatus + ")";
@@ -120,6 +363,7 @@ namespace AeroEase
 
             if (select == null) dgv.ClearSelection();
             ShowDetails();
+            UpdateInboxButton(BuildInboxItems());
         }
 
         private BookingInfo Selected()
@@ -143,6 +387,7 @@ namespace AeroEase
                 btnReceipt.Enabled = btnTicket.Enabled = btnCancel.Enabled = false;
                 btnTicket.Text = "Ticket: Pending / Processing";
                 btnCancel.Text = "Cancel Booking";
+                lblDetails.ForeColor = UiKit.TextMuted;
                 lblDetails.Text = "No booking selected. Click \"+ Reserve New Flight\" to start a reservation.";
                 return;
             }
@@ -163,8 +408,8 @@ namespace AeroEase
                 btnTicket.Text = "Ticket: Not Issued";
                 btnCancel.Enabled = false;
                 btnCancel.Text = string.Equals(b.ReservationStatus, "Cancelled", StringComparison.OrdinalIgnoreCase)
-                    ? "Already Cancelled"
-                    : "Cancel Booking";
+                    ? "Cancelled by Admin"
+                    : "Rejected by Admin";
             }
             else
             {
@@ -177,13 +422,14 @@ namespace AeroEase
             string paxSummary = string.Join(" | ", b.Passengers.Select(p =>
                 p.FullName + " (" + p.PassengerType + ")" + (b.IsTicketReleased && !string.IsNullOrWhiteSpace(p.TicketNumber) ? " [" + p.TicketNumber + "]" : "")).ToArray());
 
+            lblDetails.ForeColor = (IsAdminCancelled(b) || IsRejected(b)) ? Color.Firebrick : UiKit.TextMuted;
             lblDetails.Text =
                 "PNR: " + b.PnrCode + "   |   Receipt: " + b.ReceiptNumber + "   |   24h Review Target By: " + b.ReviewDeadline.ToString("MMM dd hh:mm tt") + "\r\n" +
                 "Reservation Status: " + b.ReservationStatus + "   |   Payment Status: " + b.PaymentStatus + "   |   Ticket Status: " + b.TicketStatus + "\r\n" +
                 "Passengers: " + paxSummary + "\r\n" +
                 (string.Equals(b.ReservationStatus, "Rejected", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(b.ReservationStatus, "Cancelled", StringComparison.OrdinalIgnoreCase)
-                    ? "Reason: " + b.RejectionReason
+                    ? "Your reservation was " + (IsRejected(b) ? "rejected" : "cancelled") + " by the administrator.  Reason: " + b.RejectionReason
                     : (!b.IsTicketReleased ? "Ticket is Pending / Processing until admin confirms the reservation." : "Ticket is ready."));
         }
 

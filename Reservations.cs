@@ -213,7 +213,27 @@ namespace AeroEase
         {
             BookingInfo b = Selected();
             if (b == null) return;
+
+            string reason = null;
+            if (string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(b.ReservationStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("This reservation is already cancelled.", "Already Cancelled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                using (CancelReasonDialog dlg = new CancelReasonDialog(b, "Cancel", null))
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    reason = dlg.ReasonText;
+                }
+            }
+
             AdminStoreHelper.ApplyBookingStatus(b, status, adminActor);
+            if (reason != null) b.RejectionReason = reason;
+            else if (string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(b.RejectionReason))
+                b.RejectionReason = "Cancelled by administrator.";
+
             PassengerStore.SaveBookingToDb(b);
             RefreshData();
             if (DataChanged != null) DataChanged();
@@ -261,7 +281,7 @@ namespace AeroEase
             cboPayment.SetBounds(244, 78, 200, 30);
             FillCombo(cboPayment, PaymentStatuses, b.PaymentStatus);
 
-            Controls.Add(UiKit.MakeLabel("Reason / Note (used when Rejected)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 464, 56));
+            Controls.Add(UiKit.MakeLabel("Reason / Note (asked when Cancelled or Rejected)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 464, 56));
             txtReason.SetBounds(464, 78, 412, 30);
             txtReason.Text = b.RejectionReason ?? "";
 
@@ -364,6 +384,15 @@ namespace AeroEase
                 bool statusChanged = !Is(newStatus, oldStatus);
                 string reason = txtReason.Text.Trim();
 
+                if (statusChanged && (Is(newStatus, "Cancelled") || Is(newStatus, "Rejected")))
+                {
+                    using (CancelReasonDialog dlg = new CancelReasonDialog(booking, Is(newStatus, "Cancelled") ? "Cancel" : "Reject", reason))
+                    {
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        reason = dlg.ReasonText;
+                    }
+                }
+
                 if (statusChanged)
                 {
                     if (Is(newStatus, "Approved"))
@@ -400,7 +429,6 @@ namespace AeroEase
                 string newPayment = cboPayment.SelectedItem.ToString();
                 if (!Is(newPayment, originalPayment)) booking.PaymentStatus = newPayment;
 
-                // Names may have changed on an already-approved booking: rebuild the ticket PDF.
                 if (!statusChanged && booking.IsTicketReleased)
                     Ticket.GenerateForBooking(booking);
 
@@ -426,6 +454,94 @@ namespace AeroEase
                 s.LockedBy = null;
                 s.LockedUntil = null;
             }
+        }
+    }
+
+    public class CancelReasonDialog : Form
+    {
+        public static readonly string[] Reasons =
+        {
+            "Passport / ID problem",
+            "Incomplete or incorrect passenger information",
+            "Payment problem",
+            "Flight cancelled or rescheduled by the airline",
+            "Selected seats are no longer available",
+            "Duplicate booking",
+            "Not eligible for the selected fare / discount"
+        };
+
+        private static readonly string[] Advice =
+        {
+            "Please update your passport or valid ID (it must be valid and match your booking details), then try to reserve again.",
+            "Please make sure all passenger names and details are complete and correct, then try to reserve again.",
+            "We could not verify your payment. Please check your payment details and try to reserve again.",
+            "Please choose another available flight or schedule and reserve again. We apologize for the inconvenience.",
+            "Please choose different seats or another flight, then try to reserve again.",
+            "You already have a reservation for this flight. Please check My Bookings before reserving again.",
+            "Please provide a valid Senior Citizen / PWD ID or choose the regular fare, then try to reserve again."
+        };
+
+        public string ReasonText { get; private set; }
+
+        private readonly ComboBox cboReason = new ComboBox();
+        private readonly Label lblPreview = new Label();
+
+        public CancelReasonDialog(BookingInfo b, string actionWord, string current)
+        {
+            Text = actionWord + " Reservation " + b.PnrCode;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ClientSize = new Size(560, 334);
+            BackColor = UiKit.Bg;
+            Font = new Font("Segoe UI", 9.5F);
+
+            Controls.Add(UiKit.MakeLabel(actionWord + " Reservation  •  PNR " + b.PnrCode, 12F, FontStyle.Bold, UiKit.Navy, 24, 16));
+            Controls.Add(UiKit.MakeLabel("Select a reason (the passenger will see the message below)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 24, 56));
+
+            cboReason.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboReason.SetBounds(24, 78, 512, 30);
+            cboReason.Items.AddRange(Reasons);
+            cboReason.SelectedIndexChanged += (s, e) => UpdateUi();
+
+            Controls.Add(UiKit.MakeLabel("Message preview", 8.5F, FontStyle.Bold, UiKit.TextMuted, 24, 124));
+            lblPreview.SetBounds(24, 146, 512, 110);
+            lblPreview.ForeColor = Color.Firebrick;
+            lblPreview.BackColor = Color.FromArgb(254, 242, 242);
+            lblPreview.Padding = new Padding(8);
+
+            Button btnOk = UiKit.MakeButton(actionWord + " Booking", 276, 276, 150, 38, true);
+            Button btnBack = UiKit.MakeButton("Back", 436, 276, 100, 38, false);
+            btnOk.Click += (s, e) => Confirm();
+            btnBack.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+
+            Controls.AddRange(new Control[] { cboReason, lblPreview, btnOk, btnBack });
+
+            int idx = -1;
+            for (int i = 0; i < Reasons.Length; i++)
+                if (!string.IsNullOrEmpty(current) && current.StartsWith(Reasons[i], StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+            if (idx >= 0) cboReason.SelectedIndex = idx;
+            else cboReason.SelectedIndex = 0;
+            UpdateUi();
+        }
+
+        private string Build()
+        {
+            string reason = cboReason.SelectedItem as string ?? "";
+            return reason + ". " + Advice[cboReason.SelectedIndex];
+        }
+
+        private void UpdateUi()
+        {
+            lblPreview.Text = "Your reservation was cancelled by the administrator.\r\nReason: " + Build();
+        }
+
+        private void Confirm()
+        {
+            ReasonText = Build();
+            DialogResult = DialogResult.OK;
+            Close();
         }
     }
 }

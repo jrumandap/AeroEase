@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
+
 namespace AeroEase
 {
     public partial class Admin : Form
@@ -269,6 +270,21 @@ namespace AeroEase
         }
     }
 
+    internal sealed class AircraftSelectionItem
+    {
+        public int AircraftId { get; set; }
+        public string AircraftCode { get; set; }
+        public string Model { get; set; }
+        public int TotalSeats { get; set; }
+
+        public override string ToString()
+        {
+            if (string.IsNullOrWhiteSpace(AircraftCode))
+                return Model + " (" + TotalSeats + " seats)";
+            return AircraftCode + " — " + Model + " (" + TotalSeats + " seats)";
+        }
+    }
+
     internal static class AdminStoreHelper
     {
         public static Panel MakeCard(int x, int y, int w, int h, string title)
@@ -337,7 +353,6 @@ namespace AeroEase
                     seq++;
                 }
 
-                // One PDF, one ticket page per passenger.
                 Ticket.GenerateForBooking(booking);
             }
         }
@@ -481,11 +496,12 @@ namespace AeroEase
         private readonly ComboBox cboOrigin = new ComboBox();
         private readonly ComboBox cboDestination = new ComboBox();
         private readonly TextBox txtFlightNo = new TextBox();
-        private readonly TextBox txtAircraft = new TextBox();
+        private readonly ComboBox cboAircraft = new ComboBox();
         private readonly NumericUpDown nudFare = new NumericUpDown();
         private readonly DateTimePicker dtpDep = new DateTimePicker();
         private readonly NumericUpDown nudDuration = new NumericUpDown();
         private readonly ComboBox cboStatus = new ComboBox();
+        private readonly List<AircraftSelectionItem> aircraftOptions = new List<AircraftSelectionItem>();
 
         public AdminFlightsView()
         {
@@ -539,8 +555,8 @@ namespace AeroEase
                 cboOrigin.Items.Add(a);
                 cboDestination.Items.Add(a);
             }
-            cboOrigin.SelectedIndex = 0;
-            cboDestination.SelectedIndex = 1;
+            if (cboOrigin.Items.Count > 0) cboOrigin.SelectedIndex = 0;
+            if (cboDestination.Items.Count > 1) cboDestination.SelectedIndex = 1;
 
             pnlEditor.Controls.Add(UiKit.MakeLabel("Departure", 8.5F, FontStyle.Bold, UiKit.TextMuted, 464, 38));
             dtpDep.Location = new Point(464, 56);
@@ -559,31 +575,32 @@ namespace AeroEase
             UiKit.StyleInput(nudDuration);
 
             pnlEditor.Controls.Add(UiKit.MakeLabel("Aircraft", 8.5F, FontStyle.Bold, UiKit.TextMuted, 24, 96));
-            txtAircraft.Location = new Point(24, 114);
-            txtAircraft.Width = 140;
-            txtAircraft.Text = "Airbus A320";
-            UiKit.StyleInput(txtAircraft);
+            cboAircraft.Location = new Point(24, 114);
+            cboAircraft.Width = 220;
+            cboAircraft.DropDownStyle = ComboBoxStyle.DropDownList;
+            UiKit.StyleInput(cboAircraft);
+            LoadAircraftChoices();
 
-            pnlEditor.Controls.Add(UiKit.MakeLabel("Base Fare (₱)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 174, 96));
-            nudFare.Location = new Point(174, 114);
-            nudFare.Width = 125;
+            pnlEditor.Controls.Add(UiKit.MakeLabel("Base Fare (₱)", 8.5F, FontStyle.Bold, UiKit.TextMuted, 254, 96));
+            nudFare.Location = new Point(254, 114);
+            nudFare.Width = 115;
             nudFare.Minimum = 500;
             nudFare.Maximum = 100000;
             nudFare.Increment = 100;
             nudFare.Value = 2500;
             UiKit.StyleInput(nudFare);
 
-            pnlEditor.Controls.Add(UiKit.MakeLabel("Flight Status", 8.5F, FontStyle.Bold, UiKit.TextMuted, 309, 96));
-            cboStatus.Location = new Point(309, 114);
-            cboStatus.Width = 145;
+            pnlEditor.Controls.Add(UiKit.MakeLabel("Flight Status", 8.5F, FontStyle.Bold, UiKit.TextMuted, 379, 96));
+            cboStatus.Location = new Point(379, 114);
+            cboStatus.Width = 135;
             cboStatus.DropDownStyle = ComboBoxStyle.DropDownList;
             cboStatus.Items.AddRange(new object[] { "Scheduled", "Boarding", "Delayed", "Cancelled" });
             cboStatus.SelectedIndex = 0;
             UiKit.StyleInput(cboStatus);
 
-            Button btnAdd = UiKit.MakeButton("+ Insert Flight", 464, 110, 125, 36, true);
-            Button btnUpdate = UiKit.MakeButton("Update", 597, 110, 105, 36, false);
-            Button btnDelete = UiKit.MakeButton("Delete", 710, 110, 105, 36, false);
+            Button btnAdd = UiKit.MakeButton("+ Insert Flight", 524, 110, 120, 36, true);
+            Button btnUpdate = UiKit.MakeButton("Update", 652, 110, 95, 36, false);
+            Button btnDelete = UiKit.MakeButton("Delete", 755, 110, 95, 36, false);
 
             btnAdd.Click += (s, e) => AddFlight();
             btnUpdate.Click += (s, e) => UpdateSelectedFlight();
@@ -592,7 +609,7 @@ namespace AeroEase
             pnlEditor.Controls.AddRange(new Control[]
             {
                 txtFlightNo, cboOrigin, cboDestination, dtpDep, nudDuration,
-                txtAircraft, nudFare, cboStatus, btnAdd, btnUpdate, btnDelete
+                cboAircraft, nudFare, cboStatus, btnAdd, btnUpdate, btnDelete
             });
 
             Controls.Add(gridHost);
@@ -601,8 +618,67 @@ namespace AeroEase
             RefreshData();
         }
 
+        private void LoadAircraftChoices()
+        {
+            aircraftOptions.Clear();
+            cboAircraft.Items.Clear();
+
+            aircraftOptions.AddRange(new[]
+            {
+                new AircraftSelectionItem { AircraftId = 1, AircraftCode = "RP-C3201", Model = "Airbus A320neo", TotalSeats = 180 },
+                new AircraftSelectionItem { AircraftId = 2, AircraftCode = "RP-C3212", Model = "Airbus A321neo", TotalSeats = 220 },
+                new AircraftSelectionItem { AircraftId = 3, AircraftCode = "RP-C7385", Model = "Boeing 737-800", TotalSeats = 189 },
+                new AircraftSelectionItem { AircraftId = 4, AircraftCode = "RP-C3204", Model = "Airbus A320-200", TotalSeats = 150 },
+                new AircraftSelectionItem { AircraftId = 5, AircraftCode = "RP-C7391", Model = "Boeing 737 MAX 8", TotalSeats = 200 },
+                new AircraftSelectionItem { AircraftId = 6, AircraftCode = "RP-C2208", Model = "Airbus A220-300", TotalSeats = 145 }
+            });
+
+            foreach (AircraftSelectionItem item in aircraftOptions)
+                cboAircraft.Items.Add(item);
+
+            if (cboAircraft.Items.Count > 0)
+                cboAircraft.SelectedIndex = 0;
+        }
+
+        private void SelectAircraftByNameOrCode(string aircraftName)
+        {
+            if (cboAircraft.Items.Count == 0) return;
+
+            if (!string.IsNullOrWhiteSpace(aircraftName))
+            {
+                string trimmed = aircraftName.Trim();
+                AircraftSelectionItem match = aircraftOptions.FirstOrDefault(a =>
+                    string.Equals(a.Model, trimmed, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(a.AircraftCode, trimmed, StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.IndexOf(a.Model, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    trimmed.IndexOf(a.AircraftCode, StringComparison.OrdinalIgnoreCase) >= 0);
+
+                if (match != null)
+                {
+                    cboAircraft.SelectedItem = match;
+                    return;
+                }
+            }
+
+            cboAircraft.SelectedIndex = 0;
+        }
+
+        private AircraftSelectionItem CurrentAircraftSelection()
+        {
+            if (cboAircraft.SelectedItem is AircraftSelectionItem item)
+                return item;
+            return aircraftOptions.FirstOrDefault() ?? new AircraftSelectionItem
+            {
+                AircraftId = 1,
+                AircraftCode = "RP-C3201",
+                Model = "Airbus A320neo",
+                TotalSeats = 180
+            };
+        }
+
         public void RefreshData()
         {
+            PassengerStore.RefreshFromDb();
             dgv.Rows.Clear();
             foreach (FlightInfo f in PassengerStore.Flights.OrderBy(x => x.Departure))
             {
@@ -646,7 +722,7 @@ namespace AeroEase
             dtpDep.Value = f.Departure;
             int mins = Math.Max(30, (int)(f.Arrival - f.Departure).TotalMinutes);
             nudDuration.Value = Math.Min(nudDuration.Maximum, mins);
-            txtAircraft.Text = f.Aircraft;
+            SelectAircraftByNameOrCode(f.Aircraft);
             nudFare.Value = Math.Min(nudFare.Maximum, Math.Max(nudFare.Minimum, f.BaseFare));
             cboStatus.SelectedItem = f.Status;
         }
@@ -665,6 +741,7 @@ namespace AeroEase
             if (string.IsNullOrEmpty(fNo))
                 fNo = "AE" + (200 + PassengerStore.Flights.Count * 11);
 
+            AircraftSelectionItem selectedAircraft = CurrentAircraftSelection();
             int nextId = PassengerStore.Flights.Count == 0 ? 1 : PassengerStore.Flights.Max(x => x.FlightId) + 1;
             FlightInfo flight = new FlightInfo
             {
@@ -675,16 +752,16 @@ namespace AeroEase
                 Destination = dest,
                 Departure = dtpDep.Value,
                 Arrival = dtpDep.Value.AddMinutes((double)nudDuration.Value),
-                Aircraft = string.IsNullOrWhiteSpace(txtAircraft.Text) ? "Airbus A320" : txtAircraft.Text.Trim(),
+                Aircraft = selectedAircraft.Model,
                 BaseFare = nudFare.Value,
                 Status = cboStatus.SelectedItem.ToString(),
-                Seats = BuildFreshSeats(nextId)
+                Seats = BuildFreshSeats(nextId, selectedAircraft.TotalSeats)
             };
 
             PassengerStore.SaveFlightToDb(flight);
             RefreshData();
             if (DataChanged != null) DataChanged();
-            MessageBox.Show("Flight " + flight.FlightNumber + " (" + flight.Route + ") added.", "Flight Created", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Flight " + flight.FlightNumber + " (" + flight.Route + " • " + selectedAircraft.Model + ") added.", "Flight Created", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void UpdateSelectedFlight()
@@ -703,10 +780,18 @@ namespace AeroEase
                 f.Origin = orig;
                 f.Destination = dest;
             }
+
+            AircraftSelectionItem selectedAircraft = CurrentAircraftSelection();
             if (!string.IsNullOrWhiteSpace(txtFlightNo.Text)) f.FlightNumber = txtFlightNo.Text.Trim().ToUpper();
             f.Departure = dtpDep.Value;
             f.Arrival = dtpDep.Value.AddMinutes((double)nudDuration.Value);
-            if (!string.IsNullOrWhiteSpace(txtAircraft.Text)) f.Aircraft = txtAircraft.Text.Trim();
+
+            if (!string.Equals(f.Aircraft, selectedAircraft.Model, StringComparison.OrdinalIgnoreCase))
+            {
+                f.Aircraft = selectedAircraft.Model;
+                f.Seats = BuildFreshSeats(f.FlightId, selectedAircraft.TotalSeats);
+            }
+
             f.BaseFare = nudFare.Value;
             f.Status = cboStatus.SelectedItem.ToString();
 
@@ -715,7 +800,6 @@ namespace AeroEase
             if (DataChanged != null) DataChanged();
             MessageBox.Show("Flight " + f.FlightNumber + " updated.", "Flight Updated", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
-
         private void DeleteSelectedFlight()
         {
             FlightInfo f = SelectedFlight();
@@ -757,13 +841,16 @@ namespace AeroEase
             MessageBox.Show("Flight " + f.FlightNumber + " deleted.", "Flight Deleted", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
-        private static List<SeatInfo> BuildFreshSeats(int flightId)
+        private static List<SeatInfo> BuildFreshSeats(int flightId, int totalSeatsTarget)
         {
             List<SeatInfo> seats = new List<SeatInfo>();
             int seatId = flightId * 1000;
             string letters = "ABCDEF";
             int colsPerRow = 6;
-            int totalRows = Math.Max(2, PassengerStore.SeatRows);
+            int rowsFromAircraft = totalSeatsTarget > 0
+                ? (int)Math.Ceiling(totalSeatsTarget / (double)colsPerRow)
+                : PassengerStore.SeatRows;
+            int totalRows = Math.Max(2, rowsFromAircraft);
 
             for (int row = 1; row <= totalRows; row++)
             {

@@ -13,6 +13,7 @@ namespace AeroEase
     public partial class Passenger : Form
     {
         private readonly string activeUser;
+        private readonly System.Windows.Forms.Timer notifTimer;
         private Home homeForm;
         private Panel homeContainer;
         private SearchFlightsTab searchTab;
@@ -20,6 +21,7 @@ namespace AeroEase
         private MyBookingsTab bookingsTab;
         private MyProfileTab profileTab;
         private Button activeNavButton;
+        private PopupCard activePopup;
 
         public Passenger() : this("passenger")
         {
@@ -53,12 +55,87 @@ namespace AeroEase
             SetupSidebarNavigation();
             LoadViews();
 
+            notifTimer = new System.Windows.Forms.Timer();
+            notifTimer.Interval = 3000;
+            notifTimer.Tick += (s, e) =>
+            {
+                if (!this.Visible || bookingsTab == null) return;
+                notifTimer.Stop();
+                try
+                {
+                    bookingsTab.NotifyAdminCancellations();
+                    bookingsTab.NotifyAdminApprovals();
+                }
+                finally
+                {
+                    if (!this.IsDisposed && this.Visible) notifTimer.Start();
+                }
+            };
+            notifTimer.Start();
+
+            FormClosed += (s, e) =>
+            {
+                notifTimer.Stop();
+                notifTimer.Dispose();
+            };
+
+            Shown += (s, e) =>
+            {
+                bookingsTab.NotifyAdminCancellations();
+                bookingsTab.NotifyAdminApprovals();
+            };
+
             bool ready = PassengerStore.IsProfileComplete(PassengerStore.GetProfile(activeUser));
             SetNavEnabled(ready);
             if (ready)
                 SelectSection(btnNavHome, "Home");
             else
                 SelectSection(btnNavProfile, "My Profile");
+        }
+
+        internal void ShowPopupCard(string title, string message, bool isWarning)
+        {
+            if (this.IsDisposed || pnlContentHost == null || pnlContentHost.IsDisposed) return;
+
+            if (activePopup != null && !activePopup.IsDisposed)
+            {
+                pnlContentHost.Resize -= ContentHost_ResizePopup;
+                pnlContentHost.Controls.Remove(activePopup);
+                activePopup.Dispose();
+                activePopup = null;
+            }
+
+            activePopup = new PopupCard(title, message, isWarning);
+            activePopup.Size = new Size(430, 215);
+            PositionPopupCard();
+
+            pnlContentHost.Resize += ContentHost_ResizePopup;
+            activePopup.Closed += (s, e) =>
+            {
+                pnlContentHost.Resize -= ContentHost_ResizePopup;
+                if (activePopup != null)
+                {
+                    pnlContentHost.Controls.Remove(activePopup);
+                    activePopup.Dispose();
+                    activePopup = null;
+                }
+            };
+
+            pnlContentHost.Controls.Add(activePopup);
+            activePopup.BringToFront();
+        }
+
+        private void ContentHost_ResizePopup(object sender, EventArgs e)
+        {
+            PositionPopupCard();
+        }
+
+        private void PositionPopupCard()
+        {
+            if (activePopup == null || activePopup.IsDisposed || pnlContentHost == null) return;
+            int x = Math.Max(16, (pnlContentHost.ClientSize.Width - activePopup.Width) / 2);
+            int y = Math.Max(16, (pnlContentHost.ClientSize.Height - activePopup.Height) / 2);
+            activePopup.Location = new Point(x, y);
         }
 
         private void SetNavEnabled(bool enabled)
@@ -100,8 +177,12 @@ namespace AeroEase
             btnNavHome.Click += (s, e) =>
             {
                 if (!RequireCompleteProfile()) return;
+                PassengerStore.RefreshFromDb();
+                bookingsTab.NotifyAdminCancellations();
+                bookingsTab.NotifyAdminApprovals();
                 SelectSection(btnNavHome, "Home");
             };
+
             btnNavSearch.Click += (s, e) =>
             {
                 if (!RequireCompleteProfile()) return;
@@ -181,6 +262,9 @@ namespace AeroEase
             reserveTab.Visible = navBtn == btnNavReserve;
             bookingsTab.Visible = navBtn == btnNavBookings;
             profileTab.Visible = navBtn == btnNavProfile;
+
+            if (activePopup != null && !activePopup.IsDisposed)
+                activePopup.BringToFront();
 
             btnNavHome.Invalidate();
             btnNavSearch.Invalidate();
@@ -268,6 +352,7 @@ namespace AeroEase
 
         private void btnLogout_Click(object sender, EventArgs e)
         {
+            if (notifTimer != null) notifTimer.Stop();
             if (reserveTab != null) reserveTab.ReleaseSeats();
 
             if (homeForm != null)
@@ -296,6 +381,74 @@ namespace AeroEase
                 FileName = filePath,
                 UseShellExecute = true
             });
+        }
+    }
+
+    internal sealed class PopupCard : Panel
+    {
+        public event EventHandler Closed;
+
+        public PopupCard(string title, string message, bool isWarning)
+        {
+            BackColor = Color.White;
+            Font = new Font("Segoe UI", 9.5F);
+            Color accent = isWarning ? Color.Firebrick : UiKit.Navy;
+
+            Paint += (s, e) =>
+            {
+                using (SolidBrush bar = new SolidBrush(accent))
+                    e.Graphics.FillRectangle(bar, 0, 0, 6, Height);
+                using (Pen border = new Pen(UiKit.Border))
+                    e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            };
+
+            Label lblTitle = new Label
+            {
+                Text = title,
+                Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
+                ForeColor = accent,
+                Location = new Point(18, 14),
+                Size = new Size(340, 24),
+                UseMnemonic = false
+            };
+
+            Button btnX = new Button
+            {
+                Text = "X",
+                Location = new Point(386, 10),
+                Size = new Size(32, 28),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+                ForeColor = UiKit.TextMuted,
+                BackColor = Color.White,
+                Cursor = Cursors.Hand
+            };
+            btnX.FlatAppearance.BorderSize = 0;
+
+            TextBox txtMessage = new TextBox
+            {
+                Text = message,
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BorderStyle = BorderStyle.None,
+                BackColor = Color.White,
+                ForeColor = UiKit.TextDark,
+                Font = new Font("Segoe UI", 9F),
+                Location = new Point(18, 44),
+                Size = new Size(396, 114)
+            };
+
+            Button btnOk = UiKit.MakeButton("OK", 324, 168, 90, 34, true);
+
+            EventHandler closeCard = (s, e) =>
+            {
+                if (Closed != null) Closed(this, EventArgs.Empty);
+            };
+            btnX.Click += closeCard;
+            btnOk.Click += closeCard;
+
+            Controls.AddRange(new Control[] { lblTitle, btnX, txtMessage, btnOk });
         }
     }
 
@@ -429,6 +582,8 @@ namespace AeroEase
         public List<SeatInfo> ReservedSeats { get; set; }
         public List<PassengerInfo> Passengers { get; set; }
         public FareBreakdown Fare { get; set; }
+        public decimal AmountPaid { get; set; }
+        public decimal Change { get; set; }
         public string PaymentMethod { get; set; }
         public string PaymentReference { get; set; }
         public string PaymentStatus { get; set; }
@@ -457,6 +612,7 @@ namespace AeroEase
 
     public static class PassengerStore
     {
+        public const string PassengerCancelReason = "Cancelled by passenger.";
         public static decimal TaxRate = 0.12m;
         public static decimal ServiceFeePerPax = 350m;
         public static decimal ChildDiscountRate = 0.20m;
@@ -1292,6 +1448,7 @@ namespace AeroEase
                             int rid = r.GetInt32(0);
                             int fid = r.GetInt32(10);
                             int? rfid = r.IsDBNull(11) ? (int?)null : r.GetInt32(11);
+                            decimal loadedTotal = r.GetDecimal(21);
 
                             BookingInfo b = new BookingInfo
                             {
@@ -1321,6 +1478,8 @@ namespace AeroEase
                                     Fees = r.GetDecimal(19),
                                     PromoDiscount = r.GetDecimal(20)
                                 },
+                                AmountPaid = loadedTotal,
+                                Change = 0m,
                                 PaymentMethod = r.GetString(22),
                                 PaymentReference = r.GetString(23),
                                 PaymentStatus = r.GetString(24),
@@ -1675,7 +1834,7 @@ namespace AeroEase
         {
             RefreshFromDb();
             return Flights
-                .Where(f => string.Equals(f.Status, "Scheduled", StringComparison.OrdinalIgnoreCase) && f.Departure > DateTime.Now)
+                .Where(f => !string.Equals(f.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
                 .Where(f => origin == null || f.Origin.Code == origin.Code)
                 .Where(f => destination == null || f.Destination.Code == destination.Code)
                 .Where(f => !date.HasValue || f.Departure.Date == date.Value.Date)
@@ -1850,7 +2009,7 @@ namespace AeroEase
 
         public static BookingInfo SubmitReservationPendingApproval(string user, FlightInfo flight, FlightInfo returnFlight,
             List<SeatInfo> reservedSeats, List<PassengerInfo> passengers, FareBreakdown fare,
-            string method, string reference)
+            string method, string reference, decimal amountPaid)
         {
             foreach (SeatInfo seat in reservedSeats)
             {
@@ -1860,6 +2019,9 @@ namespace AeroEase
             }
 
             DateTime now = DateTime.Now;
+            decimal totalFare = fare != null ? fare.Total : 0m;
+            decimal paid = Math.Round(amountPaid, 2);
+            decimal change = Math.Max(0m, Math.Round(paid - totalFare, 2));
 
             BookingInfo b = new BookingInfo
             {
@@ -1875,6 +2037,8 @@ namespace AeroEase
                 ReservedSeats = new List<SeatInfo>(reservedSeats),
                 Passengers = new List<PassengerInfo>(passengers),
                 Fare = fare,
+                AmountPaid = paid,
+                Change = change,
                 PaymentMethod = method,
                 PaymentReference = reference,
                 PaymentStatus = "Pending Verification",
@@ -1955,7 +2119,7 @@ namespace AeroEase
 
             b.ReservationStatus = "Cancelled";
             b.TicketStatus = "Not Issued";
-            b.RejectionReason = "Cancelled by passenger.";
+            b.RejectionReason = PassengerStore.PassengerCancelReason;
 
             foreach (SeatInfo s in b.ReservedSeats)
             {

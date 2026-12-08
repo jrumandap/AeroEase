@@ -92,9 +92,12 @@ namespace AeroEase
                             fareCol.Item().LineHorizontal(1).LineColor(Colors.Grey.Lighten1);
                             fareCol.Item().Row(r =>
                             {
-                                r.RelativeItem().Text("TOTAL AMOUNT PAID").FontSize(12).Bold().FontColor(Colors.Blue.Darken4);
-                                r.ConstantItem(150).AlignRight().Text(PassengerStore.Money(b.Fare.Total)).FontSize(12).Bold().FontColor(Colors.Blue.Darken4);
+                                r.RelativeItem().Text("TOTAL FARE").FontSize(11).Bold().FontColor(Colors.Blue.Darken4);
+                                r.ConstantItem(150).AlignRight().Text(PassengerStore.Money(b.Fare.Total)).FontSize(11).Bold().FontColor(Colors.Blue.Darken4);
                             });
+
+                            AddLine(fareCol, "Amount Paid", PassengerStore.Money(b.AmountPaid));
+                            AddLine(fareCol, "Change", PassengerStore.Money(b.Change));
                         });
                     });
                 });
