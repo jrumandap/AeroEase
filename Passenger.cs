@@ -432,7 +432,6 @@ namespace AeroEase
         public string PaymentMethod { get; set; }
         public string PaymentReference { get; set; }
         public string PaymentStatus { get; set; }
-        public string PaymentProofPath { get; set; }
         public string ReceiptNumber { get; set; }
         public string ReceiptPdfPath { get; set; }
         public DateTime PaidAt { get; set; }
@@ -936,13 +935,13 @@ namespace AeroEase
                  approved_by, approved_at, username, flight_id, return_flight_id, is_round_trip,
                  base_amount, seat_upgrade_fees, child_discount, senior_discount, pwd_discount,
                  taxes, fees, promo_discount, total_amount, payment_method, payment_reference,
-                 payment_status, payment_proof_path, receipt_number, receipt_pdf_path, paid_at)
+                 payment_status, receipt_number, receipt_pdf_path, paid_at)
                 VALUES
                 (@pnr_code, @booking_date, @review_deadline, @reservation_status, @ticket_status, @rejection_reason,
                  @approved_by, @approved_at, @username, @flight_id, @return_flight_id, @is_round_trip,
                  @base_amount, @seat_upgrade_fees, @child_discount, @senior_discount, @pwd_discount,
                  @taxes, @fees, @promo_discount, @total_amount, @payment_method, @payment_reference,
-                 @payment_status, @payment_proof_path, @receipt_number, @receipt_pdf_path, @paid_at)
+                 @payment_status, @receipt_number, @receipt_pdf_path, @paid_at)
                 ON CONFLICT (pnr_code) DO UPDATE SET
                     reservation_status = EXCLUDED.reservation_status,
                     ticket_status = EXCLUDED.ticket_status,
@@ -981,7 +980,6 @@ namespace AeroEase
                 cmd.Parameters.AddWithValue("@payment_method", b.PaymentMethod);
                 cmd.Parameters.AddWithValue("@payment_reference", b.PaymentReference);
                 cmd.Parameters.AddWithValue("@payment_status", b.PaymentStatus);
-                cmd.Parameters.AddWithValue("@payment_proof_path", string.IsNullOrWhiteSpace(b.PaymentProofPath) ? (object)DBNull.Value : b.PaymentProofPath);
                 cmd.Parameters.AddWithValue("@receipt_number", b.ReceiptNumber);
                 cmd.Parameters.AddWithValue("@receipt_pdf_path", string.IsNullOrWhiteSpace(b.ReceiptPdfPath) ? (object)DBNull.Value : b.ReceiptPdfPath);
                 cmd.Parameters.AddWithValue("@paid_at", b.PaidAt);
@@ -1283,7 +1281,7 @@ namespace AeroEase
                         username, flight_id, return_flight_id, is_round_trip,
                         base_amount, seat_upgrade_fees, child_discount, senior_discount, pwd_discount,
                         taxes, fees, promo_discount, total_amount, payment_method, payment_reference,
-                        payment_status, payment_proof_path, receipt_number, receipt_pdf_path, paid_at
+                        payment_status, receipt_number, receipt_pdf_path, paid_at
                         FROM bookings ORDER BY booking_date DESC, reservation_id DESC";
 
                     using (NpgsqlCommand cmd = new NpgsqlCommand(bookingSql, conn))
@@ -1326,10 +1324,9 @@ namespace AeroEase
                                 PaymentMethod = r.GetString(22),
                                 PaymentReference = r.GetString(23),
                                 PaymentStatus = r.GetString(24),
-                                PaymentProofPath = r.IsDBNull(25) ? null : r.GetString(25),
-                                ReceiptNumber = r.GetString(26),
-                                ReceiptPdfPath = r.IsDBNull(27) ? null : r.GetString(27),
-                                PaidAt = r.GetDateTime(28)
+                                ReceiptNumber = r.GetString(25),
+                                ReceiptPdfPath = r.IsDBNull(26) ? null : r.GetString(26),
+                                PaidAt = r.GetDateTime(27)
                             };
 
                             loadedBookings.Add(b);
@@ -1853,7 +1850,7 @@ namespace AeroEase
 
         public static BookingInfo SubmitReservationPendingApproval(string user, FlightInfo flight, FlightInfo returnFlight,
             List<SeatInfo> reservedSeats, List<PassengerInfo> passengers, FareBreakdown fare,
-            string method, string reference, string proofPath)
+            string method, string reference)
         {
             foreach (SeatInfo seat in reservedSeats)
             {
@@ -1881,7 +1878,6 @@ namespace AeroEase
                 PaymentMethod = method,
                 PaymentReference = reference,
                 PaymentStatus = "Pending Verification",
-                PaymentProofPath = proofPath,
                 ReceiptNumber = GenerateUniqueReceiptNumber(now),
                 PaidAt = now
             };

@@ -52,9 +52,9 @@ namespace AeroEase
 
         private readonly Label lblPaymentAmountDue = new Label();
         private readonly ComboBox cboMethod = new ComboBox();
+        private readonly TextBox txtAmountPaid = new TextBox();
+        private readonly Label lblChange = new Label();
         private readonly TextBox txtReference = new TextBox();
-        private readonly TextBox txtProofPath = new TextBox();
-        private readonly PictureBox picProofPreview = new PictureBox();
 
         private class PassengerFormEntry
         {
@@ -504,7 +504,7 @@ namespace AeroEase
         private void BuildStep6()
         {
             step6Panel = CreateStepContainer("Step 6 – Payment",
-                "Choose a payment method and upload your proof of payment.");
+                "Choose a payment method, enter the amount paid, and provide your reference number.");
 
             lblPaymentAmountDue.Font = new Font("Segoe UI", 13F, FontStyle.Bold);
             lblPaymentAmountDue.ForeColor = UiKit.Navy;
@@ -519,7 +519,26 @@ namespace AeroEase
             cboMethod.SelectedIndex = 0;
             UiKit.StyleInput(cboMethod);
 
-            step6Panel.Controls.Add(UiKit.MakeLabel("Payment Reference No. (+639 + 9 digits only)", 9F, FontStyle.Bold, UiKit.TextMuted, 24, 174));
+            step6Panel.Controls.Add(UiKit.MakeLabel("Amount Paid", 9F, FontStyle.Bold, UiKit.TextMuted, 280, 112));
+            txtAmountPaid.Location = new Point(280, 134);
+            txtAmountPaid.Width = 188;
+            txtAmountPaid.KeyPress += (s, e) =>
+            {
+                if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar) && e.KeyChar != '.')
+                    e.Handled = true;
+                if (e.KeyChar == '.' && txtAmountPaid.Text.Contains("."))
+                    e.Handled = true;
+            };
+            txtAmountPaid.TextChanged += (s, e) => UpdateChangeDisplay();
+            UiKit.StyleInput(txtAmountPaid);
+
+            lblChange.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+            lblChange.ForeColor = UiKit.Navy;
+            lblChange.AutoSize = true;
+            lblChange.Location = new Point(484, 136);
+            lblChange.Text = "Change: " + PassengerStore.Money(0m);
+
+            step6Panel.Controls.Add(UiKit.MakeLabel("Payment Reference No.", 9F, FontStyle.Bold, UiKit.TextMuted, 24, 174));
             Label lblPrefix = new Label
             {
                 Text = "+639",
@@ -540,59 +559,36 @@ namespace AeroEase
             };
             UiKit.StyleInput(txtReference);
 
-            step6Panel.Controls.Add(UiKit.MakeLabel("Payment Proof Image", 9F, FontStyle.Bold, UiKit.TextMuted, 24, 236));
-            txtProofPath.Location = new Point(24, 258);
-            txtProofPath.Width = 340;
-            txtProofPath.ReadOnly = true;
-            UiKit.StyleInput(txtProofPath);
-
-            Button btnBrowseProof = UiKit.MakeButton("Select Image...", 370, 256, 98, 28, false);
-            btnBrowseProof.Click += (s, e) =>
-            {
-                using (OpenFileDialog ofd = new OpenFileDialog())
-                {
-                    ofd.Filter = "Image Files|*.png;*.jpg;*.jpeg;*.bmp";
-                    if (ofd.ShowDialog(this) == DialogResult.OK)
-                    {
-                        txtProofPath.Text = ofd.FileName;
-                        LoadProofImage(ofd.FileName);
-                    }
-                }
-            };
-
-            picProofPreview.Location = new Point(495, 112);
-            picProofPreview.Size = new Size(270, 210);
-            picProofPreview.BorderStyle = BorderStyle.FixedSingle;
-            picProofPreview.SizeMode = PictureBoxSizeMode.Zoom;
-            picProofPreview.BackColor = Color.FromArgb(248, 250, 252);
-
-            step6Panel.Controls.Add(UiKit.MakeLabel("Proof Preview", 9F, FontStyle.Bold, UiKit.TextMuted, 495, 90));
-
-            Button btnSubmitPay = UiKit.MakeButton("Submit Payment & Generate Receipt", 24, 306, 290, 44, true);
+            Button btnSubmitPay = UiKit.MakeButton("Submit Payment & Generate Receipt", 24, 246, 290, 44, true);
             btnSubmitPay.Click += (s, e) => ConfirmPayment();
 
             step6Panel.Controls.AddRange(new Control[]
             {
-                lblPaymentAmountDue, cboMethod, lblPrefix, txtReference,
-                txtProofPath, btnBrowseProof, picProofPreview, btnSubmitPay
+                lblPaymentAmountDue, cboMethod, txtAmountPaid, lblChange, lblPrefix, txtReference, btnSubmitPay
             });
 
             pnlWizardBody.Controls.Add(step6Panel);
         }
 
-        private void LoadProofImage(string path)
+        private void UpdateChangeDisplay()
         {
-            if (picProofPreview.Image != null)
+            if (current == null)
             {
-                picProofPreview.Image.Dispose();
-                picProofPreview.Image = null;
+                lblChange.Text = "Change: " + PassengerStore.Money(0m);
+                return;
             }
-            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+
+            FareBreakdown f = GetCurrentFare();
+            decimal paid;
+            if (!string.IsNullOrWhiteSpace(txtAmountPaid.Text) &&
+                decimal.TryParse(txtAmountPaid.Text.Trim(), out paid) &&
+                paid >= f.Total)
             {
-                using (Image temp = Image.FromFile(path))
-                {
-                    picProofPreview.Image = new Bitmap(temp);
-                }
+                lblChange.Text = "Change: " + PassengerStore.Money(paid - f.Total);
+            }
+            else
+            {
+                lblChange.Text = "Change: " + PassengerStore.Money(0m);
             }
         }
 
@@ -621,6 +617,7 @@ namespace AeroEase
             {
                 FareBreakdown f = GetCurrentFare();
                 lblPaymentAmountDue.Text = "Final Payment Amount Due: " + PassengerStore.Money(f.Total);
+                UpdateChangeDisplay();
             }
 
             pnlStepIndicator.Invalidate();
@@ -708,9 +705,9 @@ namespace AeroEase
             nudAdults.Value = 1;
             nudChildren.Value = 0;
             txtPromo.Clear();
+            txtAmountPaid.Clear();
+            lblChange.Text = "Change: " + PassengerStore.Money(0m);
             txtReference.Clear();
-            txtProofPath.Clear();
-            LoadProofImage(null);
             cboMethod.SelectedIndex = 0;
 
             PopulateStep1Flights(true);
@@ -1380,19 +1377,29 @@ namespace AeroEase
                 }
             }
 
+            List<PassengerInfo> passengers = BuildPassengerListFromForm();
+            FareBreakdown fare = PassengerStore.CalculateDetailedFare(
+                current, selectedReturnFlight, selectedSeats, passengers, txtPromo.Text);
+
+            decimal amountPaid;
+            if (string.IsNullOrWhiteSpace(txtAmountPaid.Text) ||
+                !decimal.TryParse(txtAmountPaid.Text.Trim(), out amountPaid) ||
+                amountPaid < fare.Total)
+            {
+                MessageBox.Show(
+                    "Please enter a valid payment amount at least equal to " + PassengerStore.Money(fare.Total) + ".",
+                    "Payment Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             if (!Regex.IsMatch(txtReference.Text.Trim(), @"^\d{9}$"))
             {
                 MessageBox.Show("Enter 9 digits only after +639 (example: 171234567).", "Reference Number Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            List<PassengerInfo> passengers = BuildPassengerListFromForm();
-            FareBreakdown fare = PassengerStore.CalculateDetailedFare(
-                current, selectedReturnFlight, selectedSeats, passengers, txtPromo.Text);
-
             string method = cboMethod.SelectedItem.ToString();
             string reference = "+639" + txtReference.Text.Trim();
-            string proof = txtProofPath.Text.Trim();
 
             string msg;
             if (!PassengerStore.ProcessPayment(method, reference, fare.Total, out msg))
@@ -1401,8 +1408,13 @@ namespace AeroEase
                 return;
             }
 
+            decimal change = amountPaid - fare.Total;
+            MessageBox.Show(
+                "Payment details accepted. Change: " + PassengerStore.Money(change) + "\r\nSubmitting reservation for approval...",
+                "Payment Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
             BookingInfo booking = PassengerStore.SubmitReservationPendingApproval(
-                user, current, selectedReturnFlight, selectedSeats, passengers, fare, method, reference, proof);
+                user, current, selectedReturnFlight, selectedSeats, passengers, fare, method, reference);
 
             selectedSeats.Clear();
 

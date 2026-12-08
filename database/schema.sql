@@ -88,7 +88,6 @@ CREATE TABLE bookings (
     payment_method VARCHAR(40) NOT NULL,
     payment_reference VARCHAR(50) NOT NULL,
     payment_status VARCHAR(30) NOT NULL DEFAULT 'Pending Verification',
-    payment_proof_path TEXT,
     receipt_number VARCHAR(40) NOT NULL UNIQUE,
     receipt_pdf_path TEXT,
     paid_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
