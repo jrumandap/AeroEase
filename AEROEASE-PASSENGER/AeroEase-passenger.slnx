@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="AeroEase.vcxproj" Id="4f8c2a61-9b17-4e35-a6d4-1c7e5b90d2a8" />
+  <Project Path="AeroEase.QuestReports\AeroEase.QuestReports.csproj" />
+</Solution>

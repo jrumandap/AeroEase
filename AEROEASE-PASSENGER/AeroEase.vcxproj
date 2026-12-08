@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{4F8C2A61-9B17-4E35-A6D4-1C7E5B90D2A8}</ProjectGuid>
+    <Keyword>ManagedCProj</Keyword>
+    <RootNamespace>AeroEase</RootNamespace>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <VCToolsVersion>14.52.37025</VCToolsVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CLRSupport>true</CLRSupport>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CLRSupport>true</CLRSupport>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>AeroEase</TargetName>
+    <OutDir>$(SolutionDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(Configuration)\</IntDir>
+    <ExecutablePath>C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\bin\Hostx64\x64;$(ExecutablePath)</ExecutablePath>
+    <CLToolPath>C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\bin\Hostx64\x64</CLToolPath>
+    <CLToolExe>cl.exe</CLToolExe>
+    <WindowsSDKDir>C:\Program Files\Microsoft Visual Studio\18\Community\SDK\ScopeCppSDK\vc15\SDK\</WindowsSDKDir>
+    <IncludePath>C:\Program Files\Microsoft Visual Studio\18\Community\SDK\ScopeCppSDK\vc15\VC\include;C:\Program Files\Microsoft Visual Studio\18\Community\SDK\ScopeCppSDK\vc15\SDK\include\ucrt;C:\Program Files\Microsoft Visual Studio\18\Community\SDK\ScopeCppSDK\vc15\SDK\include\um;C:\Program Files\Microsoft Visual Studio\18\Community\SDK\ScopeCppSDK\vc15\SDK\include\shared</IncludePath>
+    <LibraryPath>C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\lib\onecore\x64;C:\Program Files\Microsoft Visual Studio\18\Community\SDK\ScopeCppSDK\vc15\SDK\lib;C:\Program Files\Microsoft Visual Studio\18\Community\SDK\ScopeCppSDK\vc15\VC\lib</LibraryPath>
+  </PropertyGroup>
+  <PropertyGroup>
+    <QuestPdfPackage>$(USERPROFILE)\.nuget\packages\questpdf\2025.7.0</QuestPdfPackage>
+    <QuestLibDir>$(ProjectDir)lib\QuestReports</QuestLibDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalOptions>/utf-8 /AI&quot;$(QuestLibDir)&quot; %(AdditionalOptions)</AdditionalOptions>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>Disabled</Optimization>
+      <ExceptionHandling>Async</ExceptionHandling>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAsManaged>true</CompileAsManaged>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EntryPointSymbol>main</EntryPointSymbol>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalOptions>/MANIFEST:NO %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalLibraryDirectories>$(LibraryPath);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalOptions>/utf-8 /AI&quot;$(QuestLibDir)&quot; %(AdditionalOptions)</AdditionalOptions>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <ExceptionHandling>Async</ExceptionHandling>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAsManaged>true</CompileAsManaged>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EntryPointSymbol>main</EntryPointSymbol>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <AdditionalOptions>/MANIFEST:NO %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalLibraryDirectories>$(LibraryPath);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\Program.cpp" />
+    <ClCompile Include="src\Database.cpp" />
+    <ClCompile Include="src\Reports.cpp" />
+    <ClCompile Include="src\LoginForm.cpp" />
+    <ClCompile Include="src\RegisterForm.cpp" />
+    <ClCompile Include="src\MainForm.cpp" />
+    <ClCompile Include="src\DestinationDetailForm.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\Assemblies.h" />
+    <ClInclude Include="src\Database.h" />
+    <ClInclude Include="src\LoginForm.h" />
+    <ClInclude Include="src\MainForm.h" />
+    <ClInclude Include="src\Models.h" />
+    <ClInclude Include="src\RegisterForm.h" />
+    <ClInclude Include="src\Reports.h" />
+    <ClInclude Include="src\Theme.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="app.manifest" />
+    <None Include="App.config" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="BuildQuestPdfLibs" BeforeTargets="PrepareForBuild">
+    <Exec Command="dotnet publish &quot;$(ProjectDir)AeroEase.QuestReports\AeroEase.QuestReports.csproj&quot; -c Release -o &quot;$(QuestLibDir)&quot;" />
+  </Target>
+  <Target Name="CopyAeroEaseFiles" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)image" />
+    <Copy SourceFiles="@(Content)" DestinationFolder="$(OutDir)image\%(RelativeDir)" SkipUnchangedFiles="true" Condition="'@(Content)' != ''" />
+    <ItemGroup>
+      <AeroEaseImage Include="image\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(AeroEaseImage)" DestinationFiles="@(AeroEaseImage->'$(OutDir)image\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(ProjectDir)app.manifest" DestinationFiles="$(OutDir)AeroEase.exe.manifest" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(ProjectDir)App.config" DestinationFiles="$(OutDir)AeroEase.exe.config" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <QuestReportFile Include="$(QuestLibDir)\**\*.*" />
+      <QuestNativeFile Include="$(QuestLibDir)\runtimes\win-x64\native\*.*" Condition="Exists('$(QuestLibDir)\runtimes\win-x64\native')" />
+      <QuestNativeFile Include="$(QuestPdfPackage)\runtimes\win-x64\native\*.*" Condition="!Exists('$(QuestLibDir)\runtimes\win-x64\native')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(QuestReportFile)" DestinationFolder="$(OutDir)%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <MakeDir Directories="$(OutDir)runtimes\win-x64\native" />
+    <Copy SourceFiles="@(QuestNativeFile)" DestinationFolder="$(OutDir)runtimes\win-x64\native" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
