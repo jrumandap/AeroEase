@@ -802,7 +802,7 @@ namespace AeroEase
                 ("✈", "Flight Search", "Find flights and compare schedules easily."),
                 ("❖", "Seat Selection", "Choose your preferred available seat."),
                 ("🎫", "Digital Ticket", "View and print reservation details."),
-                ("🧳", "Travel Packages", "Explore travel bundles with added perks.")
+                ("📋", "Booking Management", "Monitor reservation statuses and review your past flights anytime.")
             };
 
             for (int i = 0; i < services.Length; i++)
@@ -898,16 +898,16 @@ namespace AeroEase
             Panel section = new Panel { Width = width, Height = 350, Margin = Padding.Empty, BackColor = BgLight };
 
             Label eyebrow = MakeLabel("INCLUDED WITH EVERY BOOKING", 8.5F, FontStyle.Bold, AccentGold, new Point(sideMargin, 34), BgLight);
-            Label title = MakeLabel("Perks you get, free", 22F, FontStyle.Bold, TextDark, new Point(sideMargin - 2, 56), BgLight);
-            Label subtitle = MakeLabel("More value on every trip, with no hidden extras.", 9.5F, FontStyle.Regular, TextMuted, new Point(sideMargin, 98), BgLight);
+            Label title = MakeLabel("Everything you need to fly", 22F, FontStyle.Bold, TextDark, new Point(sideMargin - 2, 56), BgLight);
+            Label subtitle = MakeLabel("From quick checkout to verified receipts, every trip is covered.", 9.5F, FontStyle.Regular, TextMuted, new Point(sideMargin, 98), BgLight);
 
             TableLayoutPanel grid = MakeGrid(4, 1, new Point(sideMargin, 138), new Size(Math.Max(640, width - (sideMargin * 2)), 176), 25F, 100F);
 
             var perks = new[]
             {
-                ("★", "Free Seat Selection", "Pick your preferred available seat at no extra charge.", "FREE"),
-                ("✉", "Free Digital Ticket", "Get your e-ticket instantly and view or print it anytime.", "FREE"),
-                ("✔", "Free Carry-on Baggage", "Bring a 7 kg carry-on bag with every booking.", "FREE"),
+                ("🍱", "Free Meal & Water", "Enjoy a complimentary in-flight meal and drinking water during your journey.", "FREE"),
+                ("🛏", "Free Comfort Pillow", "Enjoy extra comfort during your flight with a complimentary travel pillow.", "FREE"),
+                ("🧳", "Free Baggage Allowance", "Travel with your essential belongings with an included 7 kg carry-on allowance.", "FREE"),
                 ("☎", "Free 24/7 Support", "Reach our team any time for booking help and updates.", "FREE")
             };
 

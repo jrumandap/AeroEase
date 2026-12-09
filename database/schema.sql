@@ -122,3 +122,10 @@ CREATE TABLE booking_reserved_seats (
     seat_id INT NOT NULL REFERENCES flight_seats(seat_id),
     UNIQUE (reservation_id, seat_id)
 );
+
+CREATE TABLE aircraft (
+    aircraft_id SERIAL PRIMARY KEY,
+    aircraft_code VARCHAR(20) NOT NULL UNIQUE,
+    model VARCHAR(100) NOT NULL,
+    total_seats INTEGER NOT NULL CHECK (total_seats >= 100 AND total_seats <= 250)
+);
