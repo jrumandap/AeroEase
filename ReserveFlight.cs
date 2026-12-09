@@ -420,10 +420,64 @@ namespace AeroEase
             };
         }
 
+        private void AttachFocusGlow(ComboBox cbo, Panel parentCard)
+        {
+            bool isFocused = false;
+            Color lightBlueFill = Color.FromArgb(219, 234, 254);
+            Color lightBlueBorder = Color.FromArgb(59, 130, 246);
+
+            cbo.GotFocus += (s, e) =>
+            {
+                isFocused = true;
+                cbo.BackColor = lightBlueFill;
+                parentCard.Invalidate();
+            };
+
+            cbo.LostFocus += (s, e) =>
+            {
+                isFocused = false;
+                cbo.BackColor = Color.White;
+                parentCard.Invalidate();
+            };
+
+            parentCard.Paint += (s, e) =>
+            {
+                if (!isFocused) return;
+                Rectangle ring = new Rectangle(cbo.Left - 3, cbo.Top - 3, cbo.Width + 6, cbo.Height + 6);
+                using (Pen glowPen = new Pen(lightBlueBorder, 2.5F))
+                    e.Graphics.DrawRectangle(glowPen, ring);
+            };
+        }
+
+        private void EnableEnterNavigation(Control currentControl, Control nextControl, Action onLastEnter = null)
+        {
+            currentControl.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+
+                if (nextControl != null && nextControl.Enabled && nextControl.CanFocus)
+                {
+                    pnlPaxList.ScrollControlIntoView(nextControl);
+                    nextControl.Focus();
+
+                    TextBox tb = nextControl as TextBox;
+                    if (tb != null)
+                        tb.SelectAll();
+                }
+                else if (onLastEnter != null)
+                {
+                    onLastEnter();
+                }
+            };
+        }
+
         private void BuildStep3()
         {
             step3Panel = CreateStepContainer("Step 3 – Traveller Information",
-                "Enter or fill in the required details.");
+                "Enter or fill in the required details. Press Enter to move and highlight the next field.");
 
             pnlPaxList.Location = new Point(20, 68);
             pnlPaxList.AutoScroll = true;
@@ -826,6 +880,9 @@ namespace AeroEase
                 cboDoc.Items.AddRange(new object[] { "Passport", "National ID", "Driver's License", "School ID", "Birth Cert" });
                 cboDoc.SelectedIndex = i < adults ? 0 : 3;
 
+                AttachFocusGlow(cboGender, card);
+                AttachFocusGlow(cboDoc, card);
+
                 TextBox txtDoc = new TextBox { Location = new Point(197, 144), Width = 185 };
                 Label lblDocFormat = UiKit.MakeLabel("", 8F, FontStyle.Regular, UiKit.TextMuted, 392, 148);
                 Action updateDocHint = () =>
@@ -967,6 +1024,53 @@ namespace AeroEase
                 });
 
                 y += 242;
+            }
+
+            for (int i = 0; i < paxEntries.Count; i++)
+            {
+                PassengerFormEntry cur = paxEntries[i];
+                PassengerFormEntry nextPax = (i + 1 < paxEntries.Count) ? paxEntries[i + 1] : null;
+                Control afterDoc = nextPax != null ? (Control)nextPax.FirstName : btnNext;
+
+                EnableEnterNavigation(cur.FirstName, cur.MiddleName);
+                EnableEnterNavigation(cur.MiddleName, cur.LastName);
+                EnableEnterNavigation(cur.LastName, cur.Dob);
+                EnableEnterNavigation(cur.Dob, cur.Gender);
+                EnableEnterNavigation(cur.Gender, cur.Nationality);
+                EnableEnterNavigation(cur.Nationality, cur.DocType);
+                EnableEnterNavigation(cur.DocType, cur.DocNumber);
+
+                EnableEnterNavigation(cur.DocNumber, null, () =>
+                {
+                    if (cur.SeniorCitizen.Checked && cur.SeniorId.Enabled)
+                    {
+                        pnlPaxList.ScrollControlIntoView(cur.SeniorId);
+                        cur.SeniorId.Focus();
+                    }
+                    else if (cur.Pwd.Checked && cur.PwdId.Enabled)
+                    {
+                        pnlPaxList.ScrollControlIntoView(cur.PwdId);
+                        cur.PwdId.Focus();
+                    }
+                    else if (afterDoc != null && afterDoc.CanFocus)
+                    {
+                        if (nextPax != null)
+                            pnlPaxList.ScrollControlIntoView(afterDoc);
+                        afterDoc.Focus();
+                    }
+                });
+
+                EnableEnterNavigation(cur.SeniorId, afterDoc);
+                EnableEnterNavigation(cur.PwdId, afterDoc);
+            }
+
+            if (paxEntries.Count > 0)
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    if (paxEntries[0].FirstName.CanFocus)
+                        paxEntries[0].FirstName.Focus();
+                }));
             }
 
             pnlPaxList.ResumeLayout(true);
